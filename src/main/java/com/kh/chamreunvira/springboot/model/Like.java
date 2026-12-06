@@ -3,7 +3,6 @@ package com.kh.chamreunvira.springboot.model;
 import com.fasterxml.jackson.annotation.JsonBackReference;
 import jakarta.persistence.*;
 import lombok.*;
-import net.minidev.json.annotate.JsonIgnore;
 
 @Entity
 @Table(name = "tbl_like")

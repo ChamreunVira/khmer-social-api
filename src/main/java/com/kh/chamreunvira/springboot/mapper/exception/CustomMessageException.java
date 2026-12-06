@@ -1,9 +1,5 @@
 package com.kh.chamreunvira.springboot.mapper.exception;
 
-import lombok.AllArgsConstructor;
-import lombok.Getter;
-import lombok.NoArgsConstructor;
-import lombok.Setter;
 import net.minidev.json.annotate.JsonIgnore;
 
 public class CustomMessageException extends RuntimeException{

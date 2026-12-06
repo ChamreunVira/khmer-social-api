@@ -1,7 +1,6 @@
 package com.kh.chamreunvira.springboot.repository;
 
 import com.kh.chamreunvira.springboot.model.Like;
-import com.kh.chamreunvira.springboot.model.Post;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.util.Optional;

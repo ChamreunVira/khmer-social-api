@@ -5,7 +5,6 @@ import com.kh.chamreunvira.springboot.dto.UserResponse;
 import com.kh.chamreunvira.springboot.enumz.Role;
 import com.kh.chamreunvira.springboot.model.User;
 import com.kh.chamreunvira.springboot.service.CloudinaryService;
-import com.kh.chamreunvira.springboot.utils.FileUtil;
 import com.kh.chamreunvira.springboot.utils.Utils;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.password.PasswordEncoder;

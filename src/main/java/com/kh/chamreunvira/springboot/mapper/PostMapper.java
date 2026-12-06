@@ -7,7 +7,6 @@ import com.kh.chamreunvira.springboot.model.User;
 import com.kh.chamreunvira.springboot.repository.LikeRepository;
 import com.kh.chamreunvira.springboot.security.AuthService;
 import com.kh.chamreunvira.springboot.service.CloudinaryService;
-import com.kh.chamreunvira.springboot.utils.FileUtil;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.web.multipart.MultipartFile;
