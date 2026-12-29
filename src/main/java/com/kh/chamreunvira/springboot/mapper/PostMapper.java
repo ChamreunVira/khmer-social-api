@@ -56,6 +56,7 @@ public class PostMapper {
                         .username(comment.getUser().getFullName())
                         .nickname(comment.getUser().getNickname())
                         .profile(comment.getUser().getProfile())
+                        .verified(comment.getUser().isVerified())
                         .createAt(comment.getCreateAt())
                         .build())
                 .toList();
@@ -69,6 +70,7 @@ public class PostMapper {
         authorResponse.setUsername(post.getUser().getFullName());
         authorResponse.setNickname(post.getUser().getNickname());
         authorResponse.setProfile(post.getUser().getProfile());
+        authorResponse.setVerified(post.getUser().isVerified());
 
         response.setId(post.getId());
         response.setTitle(post.getTitle());
@@ -96,6 +98,7 @@ public class PostMapper {
             authorResponse.setUsername(p.getUser().getFullName());
             authorResponse.setNickname(p.getUser().getNickname());
             authorResponse.setProfile(p.getUser().getProfile());
+            authorResponse.setVerified(p.getUser().isVerified());
             int totalLikes = likeRepository.countByPostId(p.getId());
             boolean likeByMe = likeRepository.existsByPostIdAndUserId(p.getId() , userId);
             return PostResponse.builder()

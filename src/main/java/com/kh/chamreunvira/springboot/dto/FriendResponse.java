@@ -16,5 +16,6 @@ public class FriendResponse {
     private String nickname;
     private String email;
     private String profile;
+    private boolean verified;
 
 }

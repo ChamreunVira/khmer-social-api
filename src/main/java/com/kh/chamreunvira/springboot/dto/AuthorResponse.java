@@ -13,4 +13,9 @@ public class AuthorResponse {
     private String username;
     private String nickname;
     private String profile;
+    private boolean verified;
+
+    public AuthorResponse(Long userId, String username, String nickname, String profile) {
+        this(userId, username, nickname, profile, false);
+    }
 }

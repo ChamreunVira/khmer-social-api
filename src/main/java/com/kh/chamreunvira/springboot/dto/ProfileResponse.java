@@ -24,6 +24,7 @@ public class ProfileResponse {
     private String gender;
     private String address;
     private List<Role> roles;
+    private boolean verified;
 
     private LocalDate createdAt;
     private LocalDate updatedAt;

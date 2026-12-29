@@ -37,4 +37,13 @@ public class UserController {
         return ResponseEntity.ok().body(ApiResponse.success("Update profile successfully" , response));
     }
 
+    @PostMapping("/verify")
+    public ResponseEntity<ApiResponse<ProfileResponse>> updateVerification(
+            @RequestParam(defaultValue = "true") boolean verified
+    ) {
+        ProfileResponse response = userService.updateVerification(verified);
+        String msg = verified ? "Account verified successfully" : "Verification removed";
+        return ResponseEntity.ok().body(ApiResponse.success(msg, response));
+    }
+
 }

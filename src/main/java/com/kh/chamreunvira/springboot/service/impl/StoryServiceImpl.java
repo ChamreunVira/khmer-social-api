@@ -80,7 +80,8 @@ public class StoryServiceImpl implements StoryService {
                 user.getId(),
                 user.getUsername(),
                 user.getNickname(),
-                user.getProfile()
+                user.getProfile(),
+                user.isVerified()
         );
         return StoryResponse.builder()
                 .id(story.getId())

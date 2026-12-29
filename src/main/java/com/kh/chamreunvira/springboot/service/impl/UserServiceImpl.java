@@ -62,6 +62,14 @@ public class UserServiceImpl implements UserService {
         return toResponse(saved);
     }
 
+    @Override
+    public ProfileResponse updateVerification(boolean verified) {
+        User user = authService.getCurrentUser();
+        user.setVerified(verified);
+        User saved = userRepository.save(user);
+        return toResponse(saved);
+    }
+
 
     private ProfileResponse toResponse(User user) {
         return ProfileResponse.builder()
@@ -76,6 +84,7 @@ public class UserServiceImpl implements UserService {
                 .gender(user.getGender())
                 .address(user.getAddress())
                 .roles(user.getRoles())
+                .verified(user.isVerified())
                 .createdAt(user.getCreatedAt())
                 .updatedAt(user.getUpdatedAt())
                 .build();

@@ -20,5 +20,6 @@ public class CommentResponse {
     private String username;
     private String nickname;
     private String profile;
+    private boolean verified;
 
 }

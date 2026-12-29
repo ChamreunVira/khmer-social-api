@@ -21,6 +21,7 @@ public class UserResponse {
     private String nickname;
     private String email;
     private List<String> role;
+    private boolean verified;
     private LocalDate createdAt;
     private LocalDate updatedAt;
 

@@ -90,6 +90,7 @@ public class FriendRequestServiceImpl implements FriendRequestService {
                     response.setNickname(targetUser.getNickname());
                     response.setEmail(targetUser.getEmail());
                     response.setProfile(targetUser.getProfile());
+                    response.setVerified(targetUser.isVerified());
                     return response;
                 })
                 .toList();
@@ -111,6 +112,7 @@ public class FriendRequestServiceImpl implements FriendRequestService {
                     response.setNickname(fr.getSender().getNickname());
                     response.setEmail(fr.getSender().getEmail());
                     response.setProfile(fr.getSender().getProfile());
+                    response.setVerified(fr.getSender().isVerified());
                     senderResponse.setSender(response);
                     senderResponse.setStatus(fr.getStatus());
                     return senderResponse;
@@ -138,6 +140,7 @@ public class FriendRequestServiceImpl implements FriendRequestService {
                         .nickname(u.getNickname())
                         .email(u.getEmail())
                         .profile(u.getProfile())
+                        .verified(u.isVerified())
                         .build())
                 .toList();
     }

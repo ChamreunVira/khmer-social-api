@@ -11,4 +11,6 @@ public interface UserService {
 
     ProfileResponse update(UpdateProfileRequest req);
 
+    ProfileResponse updateVerification(boolean verified);
+
 }

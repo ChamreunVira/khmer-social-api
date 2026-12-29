@@ -30,6 +30,7 @@ public class AuthMapper {
                 .email(user.getUsername())
                 .token(token)
                 .role(user.getRoles().stream().map(Enum::name).toList())
+                .verified(user.isVerified())
                 .createdAt(user.getCreatedAt())
                 .updatedAt(user.getUpdatedAt())
                 .build();

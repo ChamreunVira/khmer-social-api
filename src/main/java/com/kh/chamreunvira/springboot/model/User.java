@@ -50,6 +50,10 @@ public class User extends BaseEntity<Long , LocalDate> implements UserDetails {
     @Column(name = "address")
     private String address;
 
+    @Column(name = "verified")
+    @Builder.Default
+    private Boolean verified = false;
+
     @OneToMany(mappedBy = "user" , fetch = FetchType.LAZY , cascade = CascadeType.ALL)
     @JsonManagedReference
     private List<Post> posts;
@@ -77,6 +81,10 @@ public class User extends BaseEntity<Long , LocalDate> implements UserDetails {
 
     public String getFullName() {
         return username;
+    }
+
+    public boolean isVerified() {
+        return Boolean.TRUE.equals(verified);
     }
 
     @Override
