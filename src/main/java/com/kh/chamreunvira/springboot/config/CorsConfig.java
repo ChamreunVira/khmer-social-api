@@ -19,7 +19,7 @@ public class CorsConfig {
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
         configuration.setAllowedOriginPatterns(List.of("/**"));
-        configuration.setAllowedOrigins(List.of("http://localhost:5173" , "https://khmer-social.vercel.app"));
+        configuration.setAllowedOrigins(List.of("https://khmer-social.vercel.app" , "http://localhost:5173"));
         configuration.setAllowedHeaders(List.of("*"));
         configuration.setAllowedMethods(List.of("*"));
         configuration.setAllowCredentials(true);
