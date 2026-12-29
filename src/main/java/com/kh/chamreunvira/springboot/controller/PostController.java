@@ -37,6 +37,15 @@ public class PostController {
         return ResponseEntity.ok().body(ApiResponse.success("All post list." , postService.getAll()));
     }
 
+    @GetMapping("/page")
+    public ResponseEntity<ApiResponse<List<PostResponse>>> getPostPage(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.max(1, Math.min(size, 50));
+        return ResponseEntity.ok().body(ApiResponse.success("Post page retrieved successfully.", postService.getPage(safePage, safeSize)));
+    }
+
     @GetMapping("/user/{userId}")
     public ResponseEntity<ApiResponse<List<PostResponse>>> getPostsByUserId(@PathVariable Long userId) {
         return ResponseEntity.ok().body(ApiResponse.success("User posts retrieved successfully.", postService.getPostsByUserId(userId)));

@@ -8,6 +8,8 @@ import com.kh.chamreunvira.springboot.model.User;
 import com.kh.chamreunvira.springboot.repository.PostRepository;
 import com.kh.chamreunvira.springboot.security.AuthService;
 import com.kh.chamreunvira.springboot.service.PostService;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.stereotype.Service;
@@ -45,6 +47,14 @@ public class PostServiceImpl implements PostService {
         User user = authService.getCurrentUser();
         List<Post> post = postRepository.findAll();
         return postMapper.mapperToList(post , user.getId());
+    }
+
+    @Override
+    public List<PostResponse> getPage(int page, int size) {
+        User user = authService.getCurrentUser();
+        List<Post> posts = postRepository.findAllByOrderByIdDesc(
+                PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "id")));
+        return postMapper.mapperToList(posts, user.getId());
     }
 
     @Override

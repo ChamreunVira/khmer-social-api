@@ -12,6 +12,8 @@ public interface PostService {
 
     List<PostResponse> getAll();
 
+    List<PostResponse> getPage(int page, int size);
+
     List<PostResponse> getPostsByUserId(Long userId);
 
     PostResponse getById(Long id);
