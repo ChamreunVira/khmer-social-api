@@ -3,8 +3,9 @@ package com.kh.chamreunvira.springboot.mapper;
 import com.kh.chamreunvira.springboot.dto.UserRequest;
 import com.kh.chamreunvira.springboot.dto.UserResponse;
 import com.kh.chamreunvira.springboot.enumz.Role;
+import com.kh.chamreunvira.springboot.enumz.UploadCategory;
 import com.kh.chamreunvira.springboot.model.User;
-import com.kh.chamreunvira.springboot.service.CloudinaryService;
+import com.kh.chamreunvira.springboot.service.StorageService;
 import com.kh.chamreunvira.springboot.utils.Utils;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -18,7 +19,7 @@ import java.util.List;
 public class AuthMapper {
 
     private final PasswordEncoder passwordEncoder;
-    private final CloudinaryService cloudinaryService;
+    private final StorageService storageService;
 
     public UserResponse mapperToResponse(User user , String token) {
         return UserResponse
@@ -40,7 +41,7 @@ public class AuthMapper {
         MultipartFile file = req.getProfile();
         String imageName = null;
         if(file != null && !file.isEmpty()) {
-            imageName = cloudinaryService.upload(file);
+            imageName = storageService.upload(file, UploadCategory.AVATAR);
         }
         return User
                 .builder()

@@ -1,12 +1,16 @@
 package com.kh.chamreunvira.springboot.mapper;
 
 import com.kh.chamreunvira.springboot.dto.*;
+import com.kh.chamreunvira.springboot.enumz.UploadCategory;
+import com.kh.chamreunvira.springboot.enumz.UploadFileType;
+import com.kh.chamreunvira.springboot.mapper.exception.UploadValidationException;
 import com.kh.chamreunvira.springboot.model.Comment;
 import com.kh.chamreunvira.springboot.model.Post;
 import com.kh.chamreunvira.springboot.model.User;
 import com.kh.chamreunvira.springboot.repository.LikeRepository;
 import com.kh.chamreunvira.springboot.security.AuthService;
-import com.kh.chamreunvira.springboot.service.CloudinaryService;
+import com.kh.chamreunvira.springboot.service.StorageService;
+import com.kh.chamreunvira.springboot.utils.UploadValidator;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.web.multipart.MultipartFile;
@@ -18,9 +22,13 @@ import java.util.List;
 @RequiredArgsConstructor
 public class PostMapper {
 
+    private static final int MAX_POST_FILES = 10;
+    private static final long MAX_POST_TOTAL_BYTES = 100L * 1024 * 1024;
+
     private final AuthService authService;
     private final LikeRepository likeRepository;
-    private final CloudinaryService cloudinaryService;
+    private final StorageService storageService;
+    private final UploadValidator uploadValidator;
 
     public Post mapperToEntity(PostRequest req , Long userId) throws Exception {
         Post post = new Post();
@@ -34,9 +42,10 @@ public class PostMapper {
             files.add(req.getFile());
         }
         if (!files.isEmpty()) {
+            List<PreparedUpload> preparedUploads = prepareUploads(files);
             List<String> uploadedFiles = new ArrayList<>();
-            for (MultipartFile file : files) {
-                uploadedFiles.add(cloudinaryService.upload(file));
+            for (PreparedUpload upload : preparedUploads) {
+                uploadedFiles.add(storageService.upload(upload.file(), upload.category()));
             }
             post.setImages(uploadedFiles);
             post.setImage(uploadedFiles.getFirst());
@@ -44,6 +53,35 @@ public class PostMapper {
         User user = authService.fetchUserById(userId);
         post.setUser(user);
         return post;
+    }
+
+    private List<PreparedUpload> prepareUploads(List<MultipartFile> files) {
+        if (files.size() > MAX_POST_FILES) {
+            throw new UploadValidationException("You can upload at most " + MAX_POST_FILES + " files per post.");
+        }
+        long totalBytes = files.stream().mapToLong(MultipartFile::getSize).sum();
+        if (totalBytes > MAX_POST_TOTAL_BYTES) {
+            throw new UploadValidationException("Total upload size for a post must be 100 MB or smaller.");
+        }
+
+        List<PreparedUpload> preparedUploads = new ArrayList<>();
+        for (MultipartFile file : files) {
+            UploadFileType fileType = uploadValidator.detect(file);
+            UploadCategory category = fileType.isImage()
+                    ? UploadCategory.POST_IMAGE
+                    : fileType.isVideo()
+                    ? UploadCategory.POST_VIDEO
+                    : null;
+            if (category == null) {
+                throw new UploadValidationException("Post media must be JPEG, PNG, WebP, GIF, AVIF, MP4, WebM, or OGG.");
+            }
+            uploadValidator.validate(file, category);
+            preparedUploads.add(new PreparedUpload(file, category));
+        }
+        return preparedUploads;
+    }
+
+    private record PreparedUpload(MultipartFile file, UploadCategory category) {
     }
 
     public List<CommentResponse> mapperToResponseFromComment(List<Comment> comments) {
