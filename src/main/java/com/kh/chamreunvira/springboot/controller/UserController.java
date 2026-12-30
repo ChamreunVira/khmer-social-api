@@ -5,8 +5,10 @@ import com.kh.chamreunvira.springboot.dto.UpdateProfileRequest;
 import com.kh.chamreunvira.springboot.service.UserService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 import com.kh.chamreunvira.springboot.dto.ProfileResponse;
 
 @RestController
@@ -35,6 +37,14 @@ public class UserController {
     public ResponseEntity<ApiResponse<ProfileResponse>> updateProfile(@Valid @RequestBody UpdateProfileRequest request) {
         ProfileResponse response = userService.update(request);
         return ResponseEntity.ok().body(ApiResponse.success("Update profile successfully" , response));
+    }
+
+    @PutMapping(value = "/profile/avatar", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<ApiResponse<ProfileResponse>> updateAvatar(
+            @RequestParam("profile") MultipartFile profile
+    ) throws Exception {
+        ProfileResponse response = userService.updateAvatar(profile);
+        return ResponseEntity.ok().body(ApiResponse.success("Update profile photo successfully", response));
     }
 
     @PostMapping("/verify")

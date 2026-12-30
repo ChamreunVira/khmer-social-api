@@ -2,12 +2,15 @@ package com.kh.chamreunvira.springboot.service.impl;
 
 import com.kh.chamreunvira.springboot.dto.ProfileResponse;
 import com.kh.chamreunvira.springboot.dto.UpdateProfileRequest;
+import com.kh.chamreunvira.springboot.enumz.UploadCategory;
 import com.kh.chamreunvira.springboot.model.User;
 import com.kh.chamreunvira.springboot.repository.UserRepository;
 import com.kh.chamreunvira.springboot.security.AuthService;
+import com.kh.chamreunvira.springboot.service.StorageService;
 import com.kh.chamreunvira.springboot.service.UserService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.web.multipart.MultipartFile;
 
 
 import java.util.Optional;
@@ -18,6 +21,7 @@ public class UserServiceImpl implements UserService {
 
     private final UserRepository userRepository;
     private final AuthService authService;
+    private final StorageService storageService;
 
     @Override
     public ProfileResponse getProfile() {
@@ -58,6 +62,15 @@ public class UserServiceImpl implements UserService {
         user.setPhone(req.getPhone());
         user.setGender(req.getGender());
         user.setAddress(req.getAddress());
+        User saved = userRepository.save(user);
+        return toResponse(saved);
+    }
+
+    @Override
+    public ProfileResponse updateAvatar(MultipartFile file) throws Exception {
+        User user = authService.getCurrentUser();
+        String avatarUrl = storageService.upload(file, UploadCategory.AVATAR);
+        user.setProfile(avatarUrl);
         User saved = userRepository.save(user);
         return toResponse(saved);
     }
