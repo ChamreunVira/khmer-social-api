@@ -1,6 +1,8 @@
 package com.kh.chamreunvira.springboot.controller;
 
 import com.kh.chamreunvira.springboot.data.ApiResponse;
+import com.kh.chamreunvira.springboot.dto.CursorPageResponse;
+import com.kh.chamreunvira.springboot.dto.PageResponse;
 import com.kh.chamreunvira.springboot.dto.PostRequest;
 import com.kh.chamreunvira.springboot.dto.PostResponse;
 import com.kh.chamreunvira.springboot.model.Post;
@@ -38,7 +40,7 @@ public class PostController {
     }
 
     @GetMapping("/page")
-    public ResponseEntity<ApiResponse<List<PostResponse>>> getPostPage(
+    public ResponseEntity<ApiResponse<PageResponse<PostResponse>>> getPostPage(
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size) {
         int safePage = Math.max(0, page);
@@ -46,9 +48,29 @@ public class PostController {
         return ResponseEntity.ok().body(ApiResponse.success("Post page retrieved successfully.", postService.getPage(safePage, safeSize)));
     }
 
+    @GetMapping("/feed")
+    public ResponseEntity<ApiResponse<CursorPageResponse<PostResponse>>> getFeed(
+            @RequestParam(required = false) Long cursor,
+            @RequestParam(defaultValue = "10") int limit,
+            @RequestParam(required = false) String q) {
+        int safeLimit = Math.max(1, Math.min(limit, 50));
+        return ResponseEntity.ok().body(ApiResponse.success(
+                "Post feed retrieved successfully.", postService.getFeed(cursor, safeLimit, q)));
+    }
+
     @GetMapping("/user/{userId}")
     public ResponseEntity<ApiResponse<List<PostResponse>>> getPostsByUserId(@PathVariable Long userId) {
         return ResponseEntity.ok().body(ApiResponse.success("User posts retrieved successfully.", postService.getPostsByUserId(userId)));
+    }
+
+    @GetMapping("/user/{userId}/page")
+    public ResponseEntity<ApiResponse<PageResponse<PostResponse>>> getPostsByUserIdPage(
+            @PathVariable Long userId,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.max(1, Math.min(size, 50));
+        return ResponseEntity.ok().body(ApiResponse.success("User post page retrieved successfully.", postService.getPostsByUserIdPage(userId, safePage, safeSize)));
     }
 
     @PutMapping("/{id}")

@@ -1,5 +1,7 @@
 package com.kh.chamreunvira.springboot.service.impl;
 
+import com.kh.chamreunvira.springboot.dto.CursorPageResponse;
+import com.kh.chamreunvira.springboot.dto.PageResponse;
 import com.kh.chamreunvira.springboot.dto.PostRequest;
 import com.kh.chamreunvira.springboot.dto.PostResponse;
 import com.kh.chamreunvira.springboot.mapper.PostMapper;
@@ -8,8 +10,8 @@ import com.kh.chamreunvira.springboot.model.User;
 import com.kh.chamreunvira.springboot.repository.PostRepository;
 import com.kh.chamreunvira.springboot.security.AuthService;
 import com.kh.chamreunvira.springboot.service.PostService;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Sort;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.stereotype.Service;
@@ -50,11 +52,62 @@ public class PostServiceImpl implements PostService {
     }
 
     @Override
-    public List<PostResponse> getPage(int page, int size) {
+    public PageResponse<PostResponse> getPage(int page, int size) {
         User user = authService.getCurrentUser();
-        List<Post> posts = postRepository.findAllByOrderByIdDesc(
-                PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "id")));
-        return postMapper.mapperToList(posts, user.getId());
+        Page<Post> posts = postRepository.findAllByOrderByIdDesc(PageRequest.of(page, size));
+        return toPageResponse(posts, user.getId());
+    }
+
+    @Override
+    public CursorPageResponse<PostResponse> getFeed(Long cursor, int limit, String query) {
+        User user = authService.getCurrentUser();
+        int safeLimit = Math.max(1, Math.min(limit, 50));
+        Long safeCursor = cursor != null && cursor > 0 ? cursor : null;
+        String normalizedQuery = query == null || query.isBlank() ? null : query.trim();
+        PageRequest pageable = PageRequest.of(0, safeLimit + 1);
+
+        List<Post> rows;
+        if (normalizedQuery == null) {
+            rows = safeCursor == null
+                    ? postRepository.findLatest(pageable)
+                    : postRepository.findByIdLessThanOrderByIdDesc(safeCursor, pageable);
+        } else {
+            rows = safeCursor == null
+                    ? postRepository.findByTitleContainingIgnoreCaseOrContentContainingIgnoreCaseOrderByIdDesc(
+                            normalizedQuery, normalizedQuery, pageable)
+                    : postRepository.searchFeed(safeCursor, normalizedQuery, pageable);
+        }
+
+        boolean hasMore = rows.size() > safeLimit;
+        List<Post> pageRows = hasMore ? rows.subList(0, safeLimit) : rows;
+        Long nextCursor = hasMore && !pageRows.isEmpty() ? pageRows.getLast().getId() : null;
+
+        return CursorPageResponse.<PostResponse>builder()
+                .content(postMapper.mapperToList(pageRows, user.getId()))
+                .nextCursor(nextCursor)
+                .hasMore(hasMore)
+                .size(pageRows.size())
+                .build();
+    }
+
+    @Override
+    public PageResponse<PostResponse> getPostsByUserIdPage(Long userId, int page, int size) {
+        User currentUser = authService.getCurrentUser();
+        Page<Post> posts = postRepository.findByUserIdOrderByIdDesc(userId, PageRequest.of(page, size));
+        return toPageResponse(posts, currentUser.getId());
+    }
+
+    private PageResponse<PostResponse> toPageResponse(Page<Post> posts, Long currentUserId) {
+        return PageResponse.<PostResponse>builder()
+                .content(postMapper.mapperToList(posts.getContent(), currentUserId))
+                .page(posts.getNumber())
+                .size(posts.getSize())
+                .totalElements(posts.getTotalElements())
+                .totalPages(posts.getTotalPages())
+                .hasNext(posts.hasNext())
+                .hasPrevious(posts.hasPrevious())
+                .last(posts.isLast())
+                .build();
     }
 
     @Override

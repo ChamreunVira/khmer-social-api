@@ -1,5 +1,7 @@
 package com.kh.chamreunvira.springboot.service;
 
+import com.kh.chamreunvira.springboot.dto.CursorPageResponse;
+import com.kh.chamreunvira.springboot.dto.PageResponse;
 import com.kh.chamreunvira.springboot.dto.PostRequest;
 import com.kh.chamreunvira.springboot.dto.PostResponse;
 import com.kh.chamreunvira.springboot.model.Post;
@@ -12,7 +14,11 @@ public interface PostService {
 
     List<PostResponse> getAll();
 
-    List<PostResponse> getPage(int page, int size);
+    PageResponse<PostResponse> getPage(int page, int size);
+
+    CursorPageResponse<PostResponse> getFeed(Long cursor, int limit, String query);
+
+    PageResponse<PostResponse> getPostsByUserIdPage(Long userId, int page, int size);
 
     List<PostResponse> getPostsByUserId(Long userId);
 
