@@ -29,6 +29,23 @@ public class CloudinaryService {
         return result.get("secure_url").toString();
     }
 
+    public String uploadAudio(MultipartFile file) throws IOException {
+        Map<String, Object> options = new HashMap<>();
+        options.put("folder", "social/stories/audio");
+        options.put("resource_type", "auto");
+
+        Map<?, ?> result = cloudinary.uploader().upload(
+                file.getBytes(),
+                options
+        );
+
+        Object secureUrl = result.get("secure_url");
+        if (secureUrl == null) {
+            throw new IOException("Failed to upload story audio.");
+        }
+        return secureUrl.toString();
+    }
+
     public void delete(String publicId) throws IOException {
 
         cloudinary.uploader().destroy(

@@ -47,9 +47,9 @@ public class PostMapper {
     }
 
     public List<CommentResponse> mapperToResponseFromComment(List<Comment> comments) {
-        return comments
-                .stream().map(comment -> CommentResponse
-                        .builder()
+        if (comments == null) return List.of();
+        return comments.stream()
+                .map(comment -> CommentResponse.builder()
                         .id(comment.getId())
                         .content(comment.getContent())
                         .userId(comment.getUser().getId())
@@ -63,58 +63,39 @@ public class PostMapper {
     }
 
     public PostResponse mapperToResponse(Post post , Long userId) {
-
-        PostResponse response = new PostResponse();
-        AuthorResponse authorResponse = new AuthorResponse();
-        authorResponse.setUserId(post.getUser().getId());
-        authorResponse.setUsername(post.getUser().getFullName());
-        authorResponse.setNickname(post.getUser().getNickname());
-        authorResponse.setProfile(post.getUser().getProfile());
-        authorResponse.setVerified(post.getUser().isVerified());
-
-        response.setId(post.getId());
-        response.setTitle(post.getTitle());
-        response.setContent(post.getContent());
-        response.setImage(post.getImage());
-        response.setImages(postImages(post));
-        response.setAuthorResponse(authorResponse);
-
-        List<CommentResponse> commentResponses = mapperToResponseFromComment(post.getComments());
-        response.setComments(commentResponses);
-        int totalLikes = likeRepository.countByPostId(response.getId());
-        boolean likeByMe = likeRepository.existsByPostIdAndUserId(response.getId() , userId);
-        response.setLikeCount(totalLikes);
-        response.setLikeByMe(likeByMe);
-        response.setCreatedAt(post.getCreatedAt());
-        response.setUpdatedAt(post.getUpdatedAt());
-
-        return response;
+        return toPostResponse(post, userId);
     }
 
     public List<PostResponse> mapperToList(List<Post> posts , Long userId) {
-        return posts.stream().map(p -> {
-            AuthorResponse authorResponse = new AuthorResponse();
-            authorResponse.setUserId(p.getUser().getId());
-            authorResponse.setUsername(p.getUser().getFullName());
-            authorResponse.setNickname(p.getUser().getNickname());
-            authorResponse.setProfile(p.getUser().getProfile());
-            authorResponse.setVerified(p.getUser().isVerified());
-            int totalLikes = likeRepository.countByPostId(p.getId());
-            boolean likeByMe = likeRepository.existsByPostIdAndUserId(p.getId() , userId);
-            return PostResponse.builder()
-                    .id(p.getId())
-                    .title(p.getTitle())
-                    .content(p.getContent())
-                    .image(p.getImage())
-                    .images(postImages(p))
-                    .authorResponse(authorResponse)
-                    .comments(mapperToResponseFromComment(p.getComments()))
-                    .likeCount(totalLikes)
-                    .likeByMe(likeByMe)
-                    .createdAt(p.getCreatedAt())
-                    .updatedAt(p.getUpdatedAt())
-                   .build();
-        }).toList();
+        return posts.stream()
+                .map(post -> toPostResponse(post, userId))
+                .toList();
+    }
+
+    private PostResponse toPostResponse(Post post, Long userId) {
+        return PostResponse.builder()
+                .id(post.getId())
+                .title(post.getTitle())
+                .content(post.getContent())
+                .image(post.getImage())
+                .images(postImages(post))
+                .authorResponse(toAuthorResponse(post.getUser()))
+                .comments(mapperToResponseFromComment(post.getComments()))
+                .likeCount(likeRepository.countByPostId(post.getId()))
+                .likeByMe(likeRepository.existsByPostIdAndUserId(post.getId(), userId))
+                .createdAt(post.getCreatedAt())
+                .updatedAt(post.getUpdatedAt())
+                .build();
+    }
+
+    private AuthorResponse toAuthorResponse(User user) {
+        AuthorResponse authorResponse = new AuthorResponse();
+        authorResponse.setUserId(user.getId());
+        authorResponse.setUsername(user.getFullName());
+        authorResponse.setNickname(user.getNickname());
+        authorResponse.setProfile(user.getProfile());
+        authorResponse.setVerified(user.isVerified());
+        return authorResponse;
     }
 
     private List<String> postImages(Post post) {
@@ -123,6 +104,4 @@ public class PostMapper {
         }
         return post.getImage() == null || post.getImage().isBlank() ? List.of() : List.of(post.getImage());
     }
-
-
 }

@@ -15,6 +15,7 @@ import org.springframework.data.domain.PageRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
@@ -45,6 +46,7 @@ public class PostServiceImpl implements PostService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<PostResponse> getAll() {
         User user = authService.getCurrentUser();
         List<Post> post = postRepository.findAll();
@@ -52,6 +54,7 @@ public class PostServiceImpl implements PostService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public PageResponse<PostResponse> getPage(int page, int size) {
         User user = authService.getCurrentUser();
         Page<Post> posts = postRepository.findAllByOrderByIdDesc(PageRequest.of(page, size));
@@ -59,6 +62,7 @@ public class PostServiceImpl implements PostService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public CursorPageResponse<PostResponse> getFeed(Long cursor, int limit, String query) {
         User user = authService.getCurrentUser();
         int safeLimit = Math.max(1, Math.min(limit, 50));
@@ -91,6 +95,7 @@ public class PostServiceImpl implements PostService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public PageResponse<PostResponse> getPostsByUserIdPage(Long userId, int page, int size) {
         User currentUser = authService.getCurrentUser();
         Page<Post> posts = postRepository.findByUserIdOrderByIdDesc(userId, PageRequest.of(page, size));
@@ -111,6 +116,7 @@ public class PostServiceImpl implements PostService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<PostResponse> getPostsByUserId(Long userId) {
         User currentUser = authService.getCurrentUser();
         List<Post> posts = postRepository.findByUserId(userId);
@@ -118,6 +124,7 @@ public class PostServiceImpl implements PostService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public PostResponse getById(Long id) {
         User user = authService.getCurrentUser();
         Post post = postRepository.findById(id).orElseThrow(() -> new UsernameNotFoundException("User not found with user: " + id));
@@ -125,6 +132,7 @@ public class PostServiceImpl implements PostService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public Post fetchPostById(Long id) {
         return postRepository.findById(id).orElseThrow(() -> new UsernameNotFoundException("User not found with id: " + id));
     }

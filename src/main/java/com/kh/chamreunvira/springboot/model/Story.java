@@ -34,6 +34,9 @@ public class Story {
     @Column(name = "bg_color", length = 30)
     private String bgColor;
 
+    @Column(name = "audio_url", length = 2000)
+    private String audioUrl;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 

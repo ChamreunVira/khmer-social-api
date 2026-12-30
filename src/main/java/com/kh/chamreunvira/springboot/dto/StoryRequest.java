@@ -16,4 +16,5 @@ public class StoryRequest {
     private String caption;
     private String bgColor;
     private MultipartFile file;
+    private MultipartFile audio;
 }

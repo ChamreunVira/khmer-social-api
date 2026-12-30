@@ -18,6 +18,7 @@ public class StoryResponse {
     private String mediaUrl;
     private String caption;
     private String bgColor;
+    private String audioUrl;
     private LocalDateTime createdAt;
     private LocalDateTime expiresAt;
     private AuthorResponse author;
