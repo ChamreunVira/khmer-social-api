@@ -42,6 +42,13 @@ public enum UploadCategory {
             AllowedTypes.MEGABYTE * 10,
             AllowedTypes.AUDIO,
             "MP3, WAV, OGG, M4A, AAC, FLAC, or WebM"
+    ),
+    COMPANY_LOGO(
+            "social/jobs/logos",
+            "image",
+            AllowedTypes.MEGABYTE * 5,
+            AllowedTypes.IMAGE,
+            "JPEG, PNG, WebP, GIF, or AVIF"
     );
 
     private final String folder;
@@ -57,6 +64,7 @@ public enum UploadCategory {
             case POST_VIDEO -> "Post video";
             case STORY_IMAGE -> "Story image";
             case STORY_AUDIO -> "Story audio";
+            case COMPANY_LOGO -> "Company logo";
         };
     }
 
