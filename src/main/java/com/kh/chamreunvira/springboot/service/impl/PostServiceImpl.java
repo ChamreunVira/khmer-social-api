@@ -4,12 +4,14 @@ import com.kh.chamreunvira.springboot.dto.CursorPageResponse;
 import com.kh.chamreunvira.springboot.dto.PageResponse;
 import com.kh.chamreunvira.springboot.dto.PostRequest;
 import com.kh.chamreunvira.springboot.dto.PostResponse;
+import com.kh.chamreunvira.springboot.event.PostPublishedEvent;
 import com.kh.chamreunvira.springboot.mapper.PostMapper;
 import com.kh.chamreunvira.springboot.model.Post;
 import com.kh.chamreunvira.springboot.model.User;
 import com.kh.chamreunvira.springboot.repository.PostRepository;
 import com.kh.chamreunvira.springboot.security.AuthService;
 import com.kh.chamreunvira.springboot.service.PostService;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import lombok.RequiredArgsConstructor;
@@ -26,13 +28,16 @@ public class PostServiceImpl implements PostService {
     private final PostRepository postRepository;
     private final PostMapper postMapper;
     private final AuthService authService;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Override
+    @Transactional
     public Post create(PostRequest req) throws Exception {
         User user = authService.getCurrentUser();
         Post post = postMapper.mapperToEntity(req , user.getId());
-        postRepository.save(post);
-        return post;
+        Post saved = postRepository.save(post);
+        eventPublisher.publishEvent(new PostPublishedEvent(saved.getId(), user.getId()));
+        return saved;
     }
 
     @Override

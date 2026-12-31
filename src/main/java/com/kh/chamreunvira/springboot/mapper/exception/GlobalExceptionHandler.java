@@ -16,12 +16,13 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
 public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler(CustomMessageException.class)
-    @ResponseStatus(HttpStatus.BAD_REQUEST)
     public ResponseEntity<ApiResponse<CustomMessageException>> handleCustomMessageException(CustomMessageException ex) {
+        HttpStatus resolved = HttpStatus.resolve(ex.getStatus());
+        HttpStatus status = resolved != null && resolved.isError() ? resolved : HttpStatus.BAD_REQUEST;
         CustomMessageException customMessageException = new CustomMessageException();
         customMessageException.setMessage(ex.getMessage());
-        customMessageException.setStatus(HttpStatus.BAD_REQUEST.value());
-        return new ResponseEntity<>(ApiResponse.error("Error." , customMessageException) , HttpStatus.BAD_REQUEST);
+        customMessageException.setStatus(status.value());
+        return new ResponseEntity<>(ApiResponse.error("Error.", customMessageException), status);
     }
 
     @ExceptionHandler(UploadValidationException.class)

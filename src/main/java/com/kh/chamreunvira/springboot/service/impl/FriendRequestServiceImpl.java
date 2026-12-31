@@ -3,6 +3,8 @@ package com.kh.chamreunvira.springboot.service.impl;
 import com.kh.chamreunvira.springboot.dto.FriendResponse;
 import com.kh.chamreunvira.springboot.dto.FriendSenderResponse;
 import com.kh.chamreunvira.springboot.enumz.FriendRequestStatus;
+import com.kh.chamreunvira.springboot.event.FriendRequestAcceptedEvent;
+import com.kh.chamreunvira.springboot.event.FriendRequestSentEvent;
 import com.kh.chamreunvira.springboot.mapper.exception.CustomMessageException;
 import com.kh.chamreunvira.springboot.model.FriendRequest;
 import com.kh.chamreunvira.springboot.model.User;
@@ -10,9 +12,11 @@ import com.kh.chamreunvira.springboot.repository.FriendRequestRepository;
 import com.kh.chamreunvira.springboot.repository.UserRepository;
 import com.kh.chamreunvira.springboot.service.FriendRequestService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Optional;
@@ -23,8 +27,10 @@ public class FriendRequestServiceImpl implements FriendRequestService {
 
     private final FriendRequestRepository friendRequestRepository;
     private final UserRepository userRepository;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Override
+    @Transactional
     public void sendRequest(Long sender, Long receiver) {
 
         User userSender = userRepository.findById(sender)
@@ -44,10 +50,12 @@ public class FriendRequestServiceImpl implements FriendRequestService {
         friend.setSender(userSender);
         friend.setReceiver(userReceiver);
         friend.setStatus(FriendRequestStatus.PENDING);
-        friendRequestRepository.save(friend);
+        FriendRequest saved = friendRequestRepository.save(friend);
+        eventPublisher.publishEvent(new FriendRequestSentEvent(saved.getId(), userSender.getId(), userReceiver.getId()));
     }
 
     @Override
+    @Transactional
     public void acceptFriend(Long requestId, Long userId) {
         FriendRequest friend = friendRequestRepository.findById(requestId)
                 .orElseThrow(() -> new RuntimeException("Friend Request not found."));
@@ -55,7 +63,12 @@ public class FriendRequestServiceImpl implements FriendRequestService {
             throw new CustomMessageException("You don't have permission to accept this friend." , HttpStatus.BAD_REQUEST.value());
         }
         friend.setStatus(FriendRequestStatus.ACCEPTED);
-        friendRequestRepository.save(friend);
+        FriendRequest saved = friendRequestRepository.save(friend);
+        eventPublisher.publishEvent(new FriendRequestAcceptedEvent(
+                saved.getId(),
+                saved.getSender().getId(),
+                userId
+        ));
     }
 
     @Override
