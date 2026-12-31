@@ -44,7 +44,7 @@ public class SecurityConfig {
                         .sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(
                         auth -> auth
-                                .requestMatchers("/auth/**", "/health").permitAll()
+                                .requestMatchers("/auth/**", "/health", "/ws/**").permitAll()
                                 .requestMatchers("/uploads/**" , "/static/**" , "/images/**").permitAll()
                                 .requestMatchers("/auth/admin/**").hasRole("ADMIN")
                                 .anyRequest().authenticated()

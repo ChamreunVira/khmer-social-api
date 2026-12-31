@@ -15,6 +15,7 @@ import com.kh.chamreunvira.springboot.repository.NotificationRepository;
 import com.kh.chamreunvira.springboot.repository.PushSubscriptionRepository;
 import com.kh.chamreunvira.springboot.repository.UserRepository;
 import com.kh.chamreunvira.springboot.security.AuthService;
+import com.kh.chamreunvira.springboot.service.NotificationRealtimeService;
 import com.kh.chamreunvira.springboot.service.impl.NotificationServiceImpl;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -50,6 +51,8 @@ class NotificationServiceTest {
     private UserRepository userRepository;
     @Mock
     private AuthService authService;
+    @Mock
+    private NotificationRealtimeService realtimeService;
 
     @InjectMocks
     private NotificationServiceImpl notificationService;
@@ -101,6 +104,9 @@ class NotificationServiceTest {
         assertTrue(captor.getValue().stream().allMatch(n -> n.getType() == NotificationType.FRIEND_POST));
         assertTrue(captor.getValue().stream().allMatch(n -> Long.valueOf(55L).equals(n.getReferenceId())));
         assertTrue(captor.getValue().stream().allMatch(n -> Long.valueOf(1L).equals(n.getActor().getId())));
+        verify(realtimeService).sendToUser(eq("bob@example.com"), any(NotificationResponse.class));
+        verify(realtimeService).sendToUser(eq("carol@example.com"), any(NotificationResponse.class));
+        verify(realtimeService, never()).sendToUser(eq("alice@example.com"), any(NotificationResponse.class));
     }
 
     @Test

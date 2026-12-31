@@ -22,6 +22,9 @@ dependencies {
     // REST API
     implementation 'org.springframework.boot:spring-boot-starter-web'
 
+    // Real-time WebSocket (STOMP)
+    implementation 'org.springframework.boot:spring-boot-starter-websocket'
+
     // Security + JWT
     implementation 'org.springframework.boot:spring-boot-starter-security'
     implementation 'org.springframework.boot:spring-boot-starter-oauth2-client:3.5.7'

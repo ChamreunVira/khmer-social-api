@@ -16,6 +16,7 @@ import com.kh.chamreunvira.springboot.repository.NotificationRepository;
 import com.kh.chamreunvira.springboot.repository.PushSubscriptionRepository;
 import com.kh.chamreunvira.springboot.repository.UserRepository;
 import com.kh.chamreunvira.springboot.security.AuthService;
+import com.kh.chamreunvira.springboot.service.NotificationRealtimeService;
 import com.kh.chamreunvira.springboot.service.NotificationService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -40,6 +41,7 @@ public class NotificationServiceImpl implements NotificationService {
     private final FriendRequestRepository friendRequestRepository;
     private final UserRepository userRepository;
     private final AuthService authService;
+    private final NotificationRealtimeService realtimeService;
 
     @Override
     @Transactional(readOnly = true)
@@ -148,7 +150,9 @@ public class NotificationServiceImpl implements NotificationService {
                 .isRead(false)
                 .build());
 
-        return toResponse(saved);
+        NotificationResponse response = toResponse(saved);
+        realtimeService.sendToUser(recipient.getEmail(), response);
+        return response;
     }
 
     @Override
@@ -193,9 +197,14 @@ public class NotificationServiceImpl implements NotificationService {
                     .build());
         }
 
-        return notificationRepository.saveAll(toSave).stream()
-                .map(this::toResponse)
-                .toList();
+        List<Notification> savedNotifications = notificationRepository.saveAll(toSave);
+        List<NotificationResponse> responses = new ArrayList<>(savedNotifications.size());
+        for (Notification saved : savedNotifications) {
+            NotificationResponse response = toResponse(saved);
+            responses.add(response);
+            realtimeService.sendToUser(saved.getRecipient().getEmail(), response);
+        }
+        return responses;
     }
 
     private NotificationResponse toResponse(Notification notification) {
