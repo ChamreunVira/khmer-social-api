@@ -49,6 +49,13 @@ public enum UploadCategory {
             AllowedTypes.MEGABYTE * 5,
             AllowedTypes.IMAGE,
             "JPEG, PNG, WebP, GIF, or AVIF"
+    ),
+    MARKETPLACE_IMAGE(
+            "social/marketplace/images",
+            "image",
+            AllowedTypes.MEGABYTE * 10,
+            AllowedTypes.IMAGE,
+            "JPEG, PNG, WebP, GIF, or AVIF"
     );
 
     private final String folder;
@@ -65,6 +72,7 @@ public enum UploadCategory {
             case STORY_IMAGE -> "Story image";
             case STORY_AUDIO -> "Story audio";
             case COMPANY_LOGO -> "Company logo";
+            case MARKETPLACE_IMAGE -> "Marketplace photo";
         };
     }
 
