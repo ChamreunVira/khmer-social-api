@@ -5,6 +5,7 @@ import com.kh.chamreunvira.springboot.dto.ChatConversationRequest;
 import com.kh.chamreunvira.springboot.dto.ChatConversationResponse;
 import com.kh.chamreunvira.springboot.dto.ChatMessageRequest;
 import com.kh.chamreunvira.springboot.dto.ChatMessageResponse;
+import com.kh.chamreunvira.springboot.dto.ChatMuteRequest;
 import com.kh.chamreunvira.springboot.dto.PageResponse;
 import com.kh.chamreunvira.springboot.dto.UnreadCountResponse;
 import com.kh.chamreunvira.springboot.service.ChatService;
@@ -134,5 +135,40 @@ public class ChatController {
                 "Unread chat message count retrieved successfully.",
                 new UnreadCountResponse(chatService.getMyUnreadCount())
         ));
+    }
+
+    @RequestMapping(
+            value = "/conversations/{id}/mute",
+            method = {RequestMethod.PUT, RequestMethod.PATCH}
+    )
+    public ResponseEntity<ApiResponse<ChatConversationResponse>> setConversationMuted(
+            @PathVariable Long id,
+            @RequestBody(required = false) ChatMuteRequest request
+    ) {
+        boolean muted = request == null || request.getMuted() == null || request.getMuted();
+        return ResponseEntity.ok(ApiResponse.success(
+                muted ? "Conversation muted." : "Conversation unmuted.",
+                chatService.setConversationMuted(id, muted)
+        ));
+    }
+
+    @DeleteMapping("/conversations/{id}/mute")
+    public ResponseEntity<ApiResponse<ChatConversationResponse>> unmuteConversation(@PathVariable Long id) {
+        return ResponseEntity.ok(ApiResponse.success(
+                "Conversation unmuted.",
+                chatService.setConversationMuted(id, false)
+        ));
+    }
+
+    @PutMapping("/conversations/{id}/active")
+    public ResponseEntity<ApiResponse<Void>> setActiveConversation(@PathVariable Long id) {
+        chatService.setActiveConversation(id);
+        return ResponseEntity.ok(ApiResponse.success("Active conversation updated."));
+    }
+
+    @DeleteMapping("/conversations/{id}/active")
+    public ResponseEntity<ApiResponse<Void>> clearActiveConversation(@PathVariable Long id) {
+        chatService.clearActiveConversation(id);
+        return ResponseEntity.ok(ApiResponse.success("Active conversation cleared."));
     }
 }

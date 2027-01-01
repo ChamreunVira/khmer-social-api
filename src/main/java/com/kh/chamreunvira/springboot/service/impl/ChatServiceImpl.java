@@ -1,11 +1,13 @@
 package com.kh.chamreunvira.springboot.service.impl;
 
 import com.kh.chamreunvira.springboot.dto.AuthorResponse;
+import com.kh.chamreunvira.springboot.dto.ChatConversationMuteEvent;
 import com.kh.chamreunvira.springboot.dto.ChatConversationRequest;
 import com.kh.chamreunvira.springboot.dto.ChatConversationResponse;
 import com.kh.chamreunvira.springboot.dto.ChatListingResponse;
 import com.kh.chamreunvira.springboot.dto.ChatMessageResponse;
 import com.kh.chamreunvira.springboot.dto.ChatReadReceiptEvent;
+import com.kh.chamreunvira.springboot.dto.ChatUnreadSyncEvent;
 import com.kh.chamreunvira.springboot.dto.PageResponse;
 import com.kh.chamreunvira.springboot.enumz.ChatConversationType;
 import com.kh.chamreunvira.springboot.enumz.ChatMessageType;
@@ -15,16 +17,19 @@ import com.kh.chamreunvira.springboot.event.ChatMessageSentEvent;
 import com.kh.chamreunvira.springboot.event.GroupChatMessageSentEvent;
 import com.kh.chamreunvira.springboot.mapper.exception.CustomMessageException;
 import com.kh.chamreunvira.springboot.model.ChatConversation;
+import com.kh.chamreunvira.springboot.model.ChatConversationMute;
 import com.kh.chamreunvira.springboot.model.ChatConversationParticipant;
 import com.kh.chamreunvira.springboot.model.ChatMessage;
 import com.kh.chamreunvira.springboot.model.MarketplaceListing;
 import com.kh.chamreunvira.springboot.model.User;
+import com.kh.chamreunvira.springboot.repository.ChatConversationMuteRepository;
 import com.kh.chamreunvira.springboot.repository.ChatConversationParticipantRepository;
 import com.kh.chamreunvira.springboot.repository.ChatConversationRepository;
 import com.kh.chamreunvira.springboot.repository.ChatMessageRepository;
 import com.kh.chamreunvira.springboot.repository.MarketplaceListingRepository;
 import com.kh.chamreunvira.springboot.repository.UserRepository;
 import com.kh.chamreunvira.springboot.security.AuthService;
+import com.kh.chamreunvira.springboot.service.ActiveConversationService;
 import com.kh.chamreunvira.springboot.service.ChatRealtimeService;
 import com.kh.chamreunvira.springboot.service.ChatService;
 import com.kh.chamreunvira.springboot.service.StorageService;
@@ -56,6 +61,7 @@ public class ChatServiceImpl implements ChatService {
 
     private final ChatConversationRepository chatConversationRepository;
     private final ChatConversationParticipantRepository chatConversationParticipantRepository;
+    private final ChatConversationMuteRepository chatConversationMuteRepository;
     private final ChatMessageRepository chatMessageRepository;
     private final MarketplaceListingRepository marketplaceListingRepository;
     private final UserRepository userRepository;
@@ -64,6 +70,7 @@ public class ChatServiceImpl implements ChatService {
     private final UploadValidator uploadValidator;
     private final ChatRealtimeService chatRealtimeService;
     private final UserPresenceService userPresenceService;
+    private final ActiveConversationService activeConversationService;
     private final ApplicationEventPublisher eventPublisher;
 
     @Override
@@ -143,7 +150,9 @@ public class ChatServiceImpl implements ChatService {
         ChatConversation conversation = getConversationForUser(conversationId, currentUser.getId());
         chatMessageRepository.deleteByConversationId(conversation.getId());
         chatConversationParticipantRepository.deleteByConversationId(conversation.getId());
+        chatConversationMuteRepository.deleteByConversationId(conversation.getId());
         chatConversationRepository.deleteById(conversation.getId());
+        activeConversationService.clearActiveConversation(currentUser.getId(), conversation.getId());
     }
 
     @Override
@@ -307,8 +316,64 @@ public class ChatServiceImpl implements ChatService {
                     chatRealtimeService.sendReadReceipt(otherParticipant.getEmail(), receipt);
                 }
             }
+
+            long totalUnread = chatMessageRepository.countUnreadByUserId(currentUser.getId());
+            chatRealtimeService.sendUnreadSync(
+                    currentUser.getEmail(),
+                    ChatUnreadSyncEvent.builder()
+                            .eventType("UNREAD_SYNC")
+                            .conversationId(conversation.getId())
+                            .unreadCount(totalUnread)
+                            .build()
+            );
         }
         return updated;
+    }
+
+    @Override
+    @Transactional
+    public ChatConversationResponse setConversationMuted(Long conversationId, boolean muted) {
+        User currentUser = authService.getCurrentUser();
+        ChatConversation conversation = getConversationForUser(conversationId, currentUser.getId());
+        if (muted) {
+            ChatConversationMute mute = chatConversationMuteRepository
+                    .findByConversationIdAndUserId(conversation.getId(), currentUser.getId())
+                    .orElseGet(() -> ChatConversationMute.builder()
+                            .conversation(conversation)
+                            .user(currentUser)
+                            .build());
+            mute.setMutedAt(Instant.now());
+            chatConversationMuteRepository.save(mute);
+        } else {
+            chatConversationMuteRepository.deleteByConversationIdAndUserId(
+                    conversation.getId(),
+                    currentUser.getId()
+            );
+        }
+        chatRealtimeService.sendMuteUpdate(
+                currentUser.getEmail(),
+                ChatConversationMuteEvent.builder()
+                        .eventType("CONVERSATION_MUTED")
+                        .conversationId(conversation.getId())
+                        .muted(muted)
+                        .build()
+        );
+        return toConversationResponse(conversation, currentUser);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public void setActiveConversation(Long conversationId) {
+        User currentUser = authService.getCurrentUser();
+        ChatConversation conversation = getConversationForUser(conversationId, currentUser.getId());
+        activeConversationService.setActiveConversation(currentUser.getId(), conversation.getId());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public void clearActiveConversation(Long conversationId) {
+        User currentUser = authService.getCurrentUser();
+        activeConversationService.clearActiveConversation(currentUser.getId(), conversationId);
     }
 
     @Override
@@ -545,6 +610,10 @@ public class ChatServiceImpl implements ChatService {
                 .lastMessagePreview(conversation.getLastMessagePreview())
                 .lastMessageAt(conversation.getLastMessageAt())
                 .unreadCount(unreadCount)
+                .muted(chatConversationMuteRepository.existsByConversationIdAndUserId(
+                        conversation.getId(),
+                        currentUser.getId()
+                ))
                 .createdAt(conversation.getCreatedAt())
                 .updatedAt(conversation.getUpdatedAt())
                 .build();

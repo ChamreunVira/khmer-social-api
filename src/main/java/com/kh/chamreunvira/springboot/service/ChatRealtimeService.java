@@ -1,8 +1,10 @@
 package com.kh.chamreunvira.springboot.service;
 
+import com.kh.chamreunvira.springboot.dto.ChatConversationMuteEvent;
 import com.kh.chamreunvira.springboot.dto.ChatMessageResponse;
 import com.kh.chamreunvira.springboot.dto.ChatPresenceEvent;
 import com.kh.chamreunvira.springboot.dto.ChatReadReceiptEvent;
+import com.kh.chamreunvira.springboot.dto.ChatUnreadSyncEvent;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
@@ -51,6 +53,25 @@ public class ChatRealtimeService {
         } catch (Exception ex) {
             log.warn("Failed to deliver read receipt for conversationId={} to user={}: {}",
                     payload.getConversationId(), recipientEmail, ex.getMessage());
+        }
+    }
+
+    public void sendUnreadSync(String recipientEmail, ChatUnreadSyncEvent payload) {
+        sendEvent(recipientEmail, payload, "unread sync");
+    }
+
+    public void sendMuteUpdate(String recipientEmail, ChatConversationMuteEvent payload) {
+        sendEvent(recipientEmail, payload, "mute update");
+    }
+
+    private void sendEvent(String recipientEmail, Object payload, String eventName) {
+        if (recipientEmail == null || recipientEmail.isBlank() || payload == null) {
+            return;
+        }
+        try {
+            messagingTemplate.convertAndSendToUser(recipientEmail, USER_CHAT_EVENT_QUEUE, payload);
+        } catch (Exception ex) {
+            log.warn("Failed to deliver chat {} to user={}: {}", eventName, recipientEmail, ex.getMessage());
         }
     }
 }

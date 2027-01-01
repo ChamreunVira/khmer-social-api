@@ -36,6 +36,7 @@ public class LikeServiceImpl implements LikeService {
             return;
         }
 
+        postService.getById(postId);
         Post post = postService.fetchPostById(postId);
 
         like.setPost(post);

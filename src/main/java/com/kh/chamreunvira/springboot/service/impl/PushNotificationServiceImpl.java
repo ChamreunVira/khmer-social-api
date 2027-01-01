@@ -179,7 +179,22 @@ public class PushNotificationServiceImpl implements PushNotificationService {
         }
         if (message.getData() != null && !message.getData().isEmpty()) {
             payload.put("data", message.getData());
+            // Surface chat metadata at the top level too so service workers can
+            // display sender details/grouping without digging into nested data.
+            copyIfPresent(message.getData(), payload, "conversationId");
+            copyIfPresent(message.getData(), payload, "senderName");
+            copyIfPresent(message.getData(), payload, "senderAvatar");
+            copyIfPresent(message.getData(), payload, "messageType");
+            copyIfPresent(message.getData(), payload, "preview");
+            copyIfPresent(message.getData(), payload, "groupKey");
         }
         return objectMapper.writeValueAsString(payload);
+    }
+
+    private void copyIfPresent(Map<String, Object> data, Map<String, Object> payload, String key) {
+        Object value = data.get(key);
+        if (value != null) {
+            payload.put(key, value);
+        }
     }
 }

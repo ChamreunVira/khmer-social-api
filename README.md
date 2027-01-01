@@ -57,9 +57,9 @@ In simple terms:
 - **Friends:** send, accept, reject, list pending requests, get suggestions, and remove friends.
 - **Jobs:** create and manage job posts with company logo, job type, search, and pagination.
 - **Marketplace:** create listings with up to 6 images, filter by category, condition, price, status, search, and mark as sold.
-- **Chats:** one-to-one direct chats between any two users, marketplace customer-seller chats tied to a listing, text or media messages, read receipts, unread counts, and real-time delivery over WebSocket.
-- **Notifications:** notification list, unread count, mark read, mark all read, and Web Push subscription storage.
-- **Real-time:** STOMP WebSocket notifications for friend requests, accepted requests, friends' new posts, and new chat messages.
+- **Chats:** one-to-one direct chats between any two users, group chats, marketplace customer-seller chats tied to a listing, text or media messages, read receipts, unread counts, per-conversation muting, and real-time delivery over WebSocket.
+- **Notifications:** notification list, unread count, mark read, mark all read, per-type notification preferences, active-conversation suppression, message previews, and multi-device Web Push subscriptions.
+- **Real-time:** STOMP WebSocket notifications plus VAPID Web Push delivery for friend posts, likes, comments, replies, mentions, shares, friend requests/acceptance, and direct/group chat messages.
 
 ---
 
@@ -125,8 +125,12 @@ Dockerfile              # API container image
 | `tbl_user` | `tbl_marketplace_listing` | One user sells many listings |
 | `tbl_user` | `tbl_chat_conversation` | One user can be participant one or two in many conversations |
 | `tbl_user` | `tbl_chat_message` | One user sends many chat messages |
+| `tbl_user` | `tbl_chat_conversation_mute` | One user can mute many conversations (one row per conversation) |
 | `tbl_user` | `tbl_notification` | One user can be recipient or actor in many notifications |
-| `tbl_user` | `tbl_push_subscription` | One user has many push subscriptions |
+| `tbl_user` | `tbl_notification_preference` | One user has one preference row per notification type (unique together) |
+| `tbl_user` | `tbl_push_subscription` | One user has many push subscriptions (one per browser/device) |
+| `tbl_chat_conversation` | `tbl_chat_conversation_participant` | One group conversation has many participants |
+| `tbl_chat_conversation` | `tbl_chat_conversation_mute` | One conversation can be muted by many participants |
 | `tbl_post` | `tbl_comment` | One post has many comments |
 | `tbl_post` | `tbl_like` | One post has many likes |
 | `tbl_post` | `tbl_post_images` | One post has many image URLs (ordered) |
@@ -134,7 +138,7 @@ Dockerfile              # API container image
 | `tbl_marketplace_listing` | `tbl_chat_conversation` | One listing can be the optional context of many customer-seller chats |
 | `tbl_chat_conversation` | `tbl_chat_message` | One conversation has many messages |
 
-> `tbl_notification.reference_id` is a soft reference. Its meaning depends on `type`: a post ID, a friend request ID, or a user ID.
+> `tbl_notification.reference_id` is a soft reference. Its meaning depends on `type`: a post ID, a friend request ID, a user ID, or a conversation ID. `title`, `body`, and `data` (JSON text) carry the display content and navigation metadata. `dedupe_key` is unique and prevents duplicate notifications for the same event. Posts also support `visibility` (`PUBLIC`, `FRIENDS`, `PRIVATE`), comments support `parent_comment_id` for replies, and posts can be shared via `POST /posts/{id}/share`.
 
 Hibernate updates the schema automatically on startup because `spring.jpa.hibernate.ddl-auto=update` is set.
 
@@ -180,6 +184,12 @@ JWT_EXPIRATION="86400000"
 CLOUD_NAME="your-cloudinary-cloud-name"
 API_KEY="your-cloudinary-api-key"
 API_SECRET="your-cloudinary-api-secret"
+VAPID_PUBLIC_KEY="your-vapid-public-key-base64url"
+VAPID_PRIVATE_KEY="your-vapid-private-key-base64url"
+VAPID_SUBJECT="mailto:admin@khsocial.com"
+PUSH_ENABLED="true"
+PUSH_TTL_SECONDS="86400"
+PUSH_ICON="/icons/icon-192.png"
 ```
 
 | Variable | Required | Meaning |
@@ -192,13 +202,23 @@ API_SECRET="your-cloudinary-api-secret"
 | `CLOUD_NAME` | Yes | Cloudinary cloud name |
 | `API_KEY` | Yes | Cloudinary API key |
 | `API_SECRET` | Yes | Cloudinary API secret |
+| `VAPID_PUBLIC_KEY` | For push | Base64URL-encoded VAPID public key (safe to expose; served to clients by the API) |
+| `VAPID_PRIVATE_KEY` | For push | Base64URL-encoded VAPID private key (server-only secret; never send to frontend) |
+| `VAPID_SUBJECT` | No | VAPID contact URI, e.g. `mailto:admin@khsocial.com` |
+| `PUSH_ENABLED` | No | Enable/disable Web Push delivery (default `true`) |
+| `PUSH_TTL_SECONDS` | No | Push message TTL in seconds (default `86400`) |
+| `PUSH_ICON` | No | Notification icon path (default `/icons/icon-192.png`) |
 | `PORT` | No | Server port (default `8080`) |
+
+Generate a VAPID key pair with a Web Push library (for example `npx web-push generate-vapid-keys`) and keep `VAPID_PRIVATE_KEY` only on the backend. If push keys are omitted, in-app notifications and STOMP real-time delivery continue to work while Web Push is skipped.
 
 Generate a suitable JWT secret:
 
 ```bash
 openssl rand -base64 48 | tr '+/' '-_' | tr -d '='
 ```
+
+Web Push uses VAPID with a pure-JDK implementation, so no extra push SDK dependency is required. Configure `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, and optionally `VAPID_SUBJECT`/`PUSH_ENABLED`/`PUSH_TTL_SECONDS`/`PUSH_ICON` as shown above. Push delivery runs asynchronously, retries temporary failures, removes invalid/expired subscriptions (for example `404`/`410`), and a scheduled cleanup job prunes old notifications (180 days) and stale push subscriptions (90 days).
 
 ### 4. Load environment variables and run
 
@@ -387,6 +407,10 @@ Listing filters: `page`, `size`, `q`, `category`, `condition`, `minPrice`, `maxP
 | `POST` | `/chats/conversations/{id}/messages` | Send a text message (JSON) |
 | `POST` | `/chats/conversations/{id}/messages` | Send a message with an attachment (multipart) |
 | `PATCH` | `/chats/conversations/{id}/read` | Mark all incoming messages in the conversation as read |
+| `PATCH` \| `PUT` | `/chats/conversations/{id}/mute` | Mute (`{"muted": true}`) or unmute (`{"muted": false}`) notifications for a conversation |
+| `DELETE` | `/chats/conversations/{id}/mute` | Unmute notifications for a conversation |
+| `PUT` | `/chats/conversations/{id}/active` | Report that the current device is viewing the conversation (suppresses duplicate message alerts) |
+| `DELETE` | `/chats/conversations/{id}/active` | Clear the active-conversation state when leaving the conversation |
 | `GET` | `/chats/unread-count` | Get total unread chat message count |
 
 #### Conversation types
@@ -419,19 +443,22 @@ curl -X POST http://localhost:8080/api/v1/chats/conversations/1/messages \
   -F "attachment=@photo.png"
 ```
 
-Message responses include `type` (`TEXT`, `IMAGE`, `AUDIO`, `VIDEO`), optional attachment fields, `isRead`, and `readAt`.
-Conversation responses include the other participant, `otherParticipantOnline`, `otherParticipantLastSeenAt`, an optional listing summary, the last message preview/time, and the current user's `unreadCount`.
+Message responses include `type` (`TEXT`, `IMAGE`, `AUDIO`, `VIDEO`, `FILE`), optional attachment fields, `isRead`, and `readAt`.
+Conversation responses include the other participant, `otherParticipantOnline`, `otherParticipantLastSeenAt`, an optional listing summary, the last message preview/time, the current user's `unreadCount`, and `muted`.
 
 ### Notifications
 
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/notifications?page=0&size=20` | List current user's notifications |
+| `GET` | `/notifications?page=0&size=20` | List current user's notifications (paginated) |
 | `GET` | `/notifications/unread-count` | Get unread notification count |
-| `PATCH` | `/notifications/{id}/read` | Mark one notification as read |
+| `PATCH` | `/notifications/{id}/read` | Mark one notification as read (owner only) |
 | `PATCH` | `/notifications/read-all` | Mark all notifications as read |
-| `POST` | `/notifications/push/subscribe` | Save a Web Push subscription |
-| `DELETE` | `/notifications/push/unsubscribe` | Remove a Web Push subscription |
+| `GET` | `/notifications/push/public-key` | Get whether Web Push is enabled and the VAPID public key |
+| `POST` | `/notifications/push/subscribe` | Save or update this device's Web Push subscription (`endpoint`, `p256dh`, `auth`, optional `deviceName`) |
+| `DELETE` | `/notifications/push/unsubscribe` | Remove a Web Push subscription by `endpoint` (owner only) |
+| `GET` | `/notification-preferences` | Get per-type preferences (defaults to enabled when no row exists) |
+| `PUT` | `/notification-preferences` | Update per-type `inAppEnabled` / `pushEnabled` preferences for the current user |
 
 ### Health
 
@@ -446,7 +473,7 @@ Conversation responses include the other participant, `otherParticipantOnline`, 
 The server sends notifications over STOMP WebSocket.
 
 - **WebSocket endpoint:** `ws://localhost:8080/api/v1/ws`
-- **Subscribe to:** `/user/queue/notifications` for notifications, `/user/queue/messages` for chat messages, and `/user/queue/chat-events` for presence and read-receipt events
+- **Subscribe to:** `/user/queue/notifications` for new notifications, `/user/queue/notification-events` for read-state sync (`READ` / `READ_ALL`), `/user/queue/messages` for chat messages, and `/user/queue/chat-events` for presence, read-receipt, unread-sync (`UNREAD_SYNC`), and mute-change (`CONVERSATION_MUTED`) events
 - **Connect header:** `Authorization: Bearer <token>`
 
 When these actions happen, an async event listener creates a notification and pushes it to the recipient in real time:
@@ -455,19 +482,29 @@ When these actions happen, an async event listener creates a notification and pu
 |---|---|
 | Someone sends you a friend request | `FRIEND_REQUEST` |
 | Someone accepts your friend request | `FRIEND_ACCEPTED` |
-| A friend publishes a new post | `FRIEND_POST` |
-| Someone sends you a chat message | `CHAT_MESSAGE` (reference ID is the conversation ID) |
+| An accepted friend publishes a new post | `FRIEND_POST` (skipped for `PRIVATE` posts; friends only) |
+| A friend shares a post | `FRIEND_SHARE` |
+| Someone likes your post | `POST_LIKE` |
+| Someone comments on your post | `POST_COMMENT` |
+| Someone replies to your comment | `COMMENT_REPLY` |
+| Someone mentions you with `@nickname` in a comment (only if you can view the post) | `MENTION` |
+| Someone shares your post | `POST_SHARE` |
+| Someone sends you a direct or group chat message | `CHAT_MESSAGE` (reference ID is the conversation ID) |
 
-Chat messages are sent with the REST endpoint above. After a message is saved, the server pushes the `ChatMessageResponse` payload to `/user/queue/messages` for both participants in real time. A `CHAT_MESSAGE` notification is also created for the recipient.
+Self-notifications are suppressed, notifications are de-duplicated with `dedupe_key`, and disabled preferences are respected separately for in-app and push delivery. In-app notifications are stored in `tbl_notification`; push notifications are dispatched asynchronously to all of the recipient's registered devices. Only accepted friends receive `FRIEND_POST` notifications, and post visibility (`PUBLIC`, `FRIENDS`, `PRIVATE`) is enforced for feed access and comment mentions.
 
-Online presence and read receipts are pushed to `/user/queue/chat-events`:
+Chat messages are sent with the REST endpoint above. After a message is saved, the server pushes the `ChatMessageResponse` payload to `/user/queue/messages` for both participants in real time. A `CHAT_MESSAGE` notification is also created for the recipient (never the sender) with the sender's display name/avatar, a short preview (text content or `sent an image` / `sent a file` / audio/video equivalents), and a push target of `/messages/{conversationId}`. The preview is only delivered to authorized conversation participants. Repeated messages in the same conversation share the push `tag` (`chat-{conversationId}`) so the service worker groups them.
+
+Message notifications respect the recipient's `CHAT_MESSAGE` in-app/push preferences, per-conversation mute state, and active-conversation reporting: while a recipient is viewing that conversation in a visible tab, the server suppresses the duplicate notification/push. When they are online elsewhere, real-time delivery shows a browser notification in the app; when offline or the site is closed, multi-device Web Push delivers the alert. Online presence and read receipts are pushed to `/user/queue/chat-events`:
 
 - `PRESENCE` events (`userId`, `online`, `lastSeenAt`) are sent to conversation partners when a user's WebSocket session connects or disconnects. Multiple sessions per user are tracked so a user only appears offline after their last session closes.
 - `READ_RECEIPT` events (`conversationId`, `readerId`, `readAt`, `messageIds`) are sent to the other participant when `PATCH /chats/conversations/{id}/read` marks unread messages as read.
+- `UNREAD_SYNC` events (`conversationId`, `unreadCount`) are sent to the current user's tabs/devices when messages are marked read so unread counts stay synchronized.
+- `CONVERSATION_MUTED` events (`conversationId`, `muted`) are sent to the current user's tabs/devices when a conversation's mute state changes.
 
-Notifications are saved in `tbl_notification`, so the client can also fetch them later with the REST endpoints above. Chat messages are persisted in `tbl_chat_message`.
+Notifications are saved in `tbl_notification`, so the client can also fetch them later with the REST endpoints above. Chat messages are persisted in `tbl_chat_message`, and per-conversation mutes in `tbl_chat_conversation_mute`.
 
-> Push subscriptions (`tbl_push_subscription`) are stored for later use. This backend does not send Web Push messages to browser push services yet; real-time delivery currently uses WebSocket.
+Read-state changes (`READ` / `READ_ALL`) are also broadcast to the current user on `/user/queue/notification-events` so other tabs and devices stay in sync. Web Push messages are sent using VAPID with a service worker on the frontend; each payload is encrypted per subscription and contains only the display metadata for the intended recipient (including a short chat preview for `CHAT_MESSAGE`) and a navigation URL. Push subscriptions are stored in `tbl_push_subscription`, and invalid/expired endpoints are removed automatically after push-service rejection.
 
 ---
 

@@ -9,16 +9,19 @@ import com.kh.chamreunvira.springboot.dto.NotificationSyncEvent;
 import com.kh.chamreunvira.springboot.dto.PageResponse;
 import com.kh.chamreunvira.springboot.dto.PushPublicKeyResponse;
 import com.kh.chamreunvira.springboot.dto.PushSubscriptionRequest;
+import com.kh.chamreunvira.springboot.enumz.ChatMessageType;
 import com.kh.chamreunvira.springboot.enumz.FriendRequestStatus;
 import com.kh.chamreunvira.springboot.enumz.NotificationType;
 import com.kh.chamreunvira.springboot.enumz.PostVisibility;
 import com.kh.chamreunvira.springboot.mapper.exception.CustomMessageException;
-import com.kh.chamreunvira.springboot.model.FriendRequest;
+import com.kh.chamreunvira.springboot.model.ChatMessage;
 import com.kh.chamreunvira.springboot.model.Notification;
 import com.kh.chamreunvira.springboot.model.NotificationPreference;
 import com.kh.chamreunvira.springboot.model.Post;
 import com.kh.chamreunvira.springboot.model.PushSubscription;
 import com.kh.chamreunvira.springboot.model.User;
+import com.kh.chamreunvira.springboot.repository.ChatConversationMuteRepository;
+import com.kh.chamreunvira.springboot.repository.ChatMessageRepository;
 import com.kh.chamreunvira.springboot.repository.FriendRequestRepository;
 import com.kh.chamreunvira.springboot.repository.NotificationPreferenceRepository;
 import com.kh.chamreunvira.springboot.repository.NotificationRepository;
@@ -26,6 +29,7 @@ import com.kh.chamreunvira.springboot.repository.PostRepository;
 import com.kh.chamreunvira.springboot.repository.PushSubscriptionRepository;
 import com.kh.chamreunvira.springboot.repository.UserRepository;
 import com.kh.chamreunvira.springboot.security.AuthService;
+import com.kh.chamreunvira.springboot.service.ActiveConversationService;
 import com.kh.chamreunvira.springboot.service.NotificationRealtimeService;
 import com.kh.chamreunvira.springboot.service.NotificationService;
 import com.kh.chamreunvira.springboot.service.PushNotificationService;
@@ -67,6 +71,9 @@ public class NotificationServiceImpl implements NotificationService {
     private final NotificationPreferenceRepository notificationPreferenceRepository;
     private final UserRepository userRepository;
     private final PostRepository postRepository;
+    private final ChatMessageRepository chatMessageRepository;
+    private final ChatConversationMuteRepository chatConversationMuteRepository;
+    private final ActiveConversationService activeConversationService;
     private final AuthService authService;
     private final NotificationRealtimeService realtimeService;
     private final PushNotificationService pushNotificationService;
@@ -303,20 +310,17 @@ public class NotificationServiceImpl implements NotificationService {
             return List.of();
         }
 
-        List<FriendRequest> acceptedRelations = friendRequestRepository.findBySenderAndStatusOrReceiverAndStatus(
-                author,
-                FriendRequestStatus.ACCEPTED,
-                author,
+        List<Long> friendIds = friendRequestRepository.findFriendIdsByStatus(
+                authorId,
                 FriendRequestStatus.ACCEPTED
         );
 
         Set<Long> recipientIds = new LinkedHashSet<>();
-        for (FriendRequest relation : acceptedRelations) {
-            User friend = relation.getSender().getId().equals(authorId)
-                    ? relation.getReceiver()
-                    : relation.getSender();
-            if (friend != null && !friend.getId().equals(authorId)) {
-                recipientIds.add(friend.getId());
+        if (friendIds != null) {
+            for (Long friendId : friendIds) {
+                if (friendId != null && !friendId.equals(authorId)) {
+                    recipientIds.add(friendId);
+                }
             }
         }
 
@@ -451,7 +455,10 @@ public class NotificationServiceImpl implements NotificationService {
         if (postAuthorId != null && !postAuthorId.equals(actorId)) {
             recipients.put(postAuthorId, NotificationType.POST_COMMENT);
         }
-        if (parentCommentId != null && parentCommentAuthorId != null && !parentCommentAuthorId.equals(actorId)) {
+        if (parentCommentId != null
+                && parentCommentAuthorId != null
+                && !parentCommentAuthorId.equals(actorId)
+                && canUserViewPost(postId, parentCommentAuthorId, postAuthorId)) {
             recipients.put(parentCommentAuthorId, NotificationType.COMMENT_REPLY);
         }
 
@@ -539,9 +546,33 @@ public class NotificationServiceImpl implements NotificationService {
         }
         Set<Long> uniqueRecipients = new LinkedHashSet<>(recipientIds);
         uniqueRecipients.remove(senderId);
+        if (uniqueRecipients.isEmpty()) {
+            return List.of();
+        }
+
+        User sender = safeFindUser(senderId);
+        ChatMessage message = safeFindChatMessage(messageId);
+        String senderName = sanitizeText(displayName(sender), 120);
+        String preview = chatPreview(message);
+        String messageType = message != null && message.getType() != null
+                ? message.getType().name()
+                : ChatMessageType.TEXT.name();
+        String senderAvatar = sender != null ? sender.getProfile() : null;
+        String title = senderName == null || senderName.isBlank() ? "New message" : senderName;
+        String body = preview;
+
         List<NotificationResponse> created = new ArrayList<>();
         for (Long recipientId : uniqueRecipients) {
             if (recipientId == null) {
+                continue;
+            }
+            if (isConversationMuted(conversationId, recipientId)) {
+                continue;
+            }
+            // If the recipient is actively viewing this conversation, the message
+            // already appears in the open thread and is marked read there. Skip
+            // the redundant notification/push alert entirely.
+            if (isActivelyViewingConversation(recipientId, conversationId)) {
                 continue;
             }
             Map<String, Object> data = new LinkedHashMap<>();
@@ -549,11 +580,21 @@ public class NotificationServiceImpl implements NotificationService {
             if (messageId != null) {
                 data.put("messageId", messageId);
             }
+            data.put("senderId", senderId);
+            data.put("senderName", senderName);
+            if (senderAvatar != null && !senderAvatar.isBlank()) {
+                data.put("senderAvatar", senderAvatar);
+            }
+            data.put("messageType", messageType);
+            data.put("preview", preview);
+            data.put("groupKey", "chat-" + conversationId);
             NotificationResponse response = createNotification(NotificationCommand.builder()
                     .recipientId(recipientId)
                     .actorId(senderId)
                     .type(NotificationType.CHAT_MESSAGE)
                     .referenceId(conversationId)
+                    .title(title)
+                    .body(body)
                     .dedupeKey("CHAT_MESSAGE:" + (messageId == null ? conversationId : messageId) + ":" + recipientId)
                     .data(data)
                     .build());
@@ -562,6 +603,77 @@ public class NotificationServiceImpl implements NotificationService {
             }
         }
         return created;
+    }
+
+    private User safeFindUser(Long userId) {
+        if (userId == null || userRepository == null) {
+            return null;
+        }
+        try {
+            Optional<User> found = userRepository.findById(userId);
+            return found != null ? found.orElse(null) : null;
+        } catch (Exception ex) {
+            log.debug("Could not load notification actor {}: {}", userId, ex.getMessage());
+            return null;
+        }
+    }
+
+    private ChatMessage safeFindChatMessage(Long messageId) {
+        if (messageId == null || chatMessageRepository == null) {
+            return null;
+        }
+        try {
+            Optional<ChatMessage> found = chatMessageRepository.findById(messageId);
+            return found != null ? found.orElse(null) : null;
+        } catch (Exception ex) {
+            log.debug("Could not load chat message {} for notification: {}", messageId, ex.getMessage());
+            return null;
+        }
+    }
+
+    private boolean isConversationMuted(Long conversationId, Long recipientId) {
+        if (conversationId == null || recipientId == null || chatConversationMuteRepository == null) {
+            return false;
+        }
+        try {
+            return chatConversationMuteRepository.existsByConversationIdAndUserId(conversationId, recipientId);
+        } catch (Exception ex) {
+            log.debug("Could not check conversation mute state: {}", ex.getMessage());
+            return false;
+        }
+    }
+
+    private boolean isActivelyViewingConversation(Long recipientId, Long conversationId) {
+        if (recipientId == null || conversationId == null || activeConversationService == null) {
+            return false;
+        }
+        try {
+            return activeConversationService.isActivelyViewing(recipientId, conversationId);
+        } catch (Exception ex) {
+            log.debug("Could not check active conversation state: {}", ex.getMessage());
+            return false;
+        }
+    }
+
+    private String chatPreview(ChatMessage message) {
+        if (message == null) {
+            return "sent you a message";
+        }
+        String content = message.getContent();
+        if (content != null && !content.isBlank()) {
+            String preview = sanitizeText(content, BODY_SNIPPET_LENGTH);
+            if (preview != null && !preview.isBlank()) {
+                return preview;
+            }
+        }
+        ChatMessageType type = message.getType() == null ? ChatMessageType.TEXT : message.getType();
+        return switch (type) {
+            case IMAGE -> "sent an image";
+            case AUDIO -> "sent an audio message";
+            case VIDEO -> "sent a video";
+            case FILE -> "sent a file";
+            case TEXT -> "sent you a message";
+        };
     }
 
     private List<User> resolveMentions(String content) {
@@ -648,14 +760,37 @@ public class NotificationServiceImpl implements NotificationService {
             Map<String, Object> data,
             Notification saved
     ) {
+        String icon = null;
+        String tag = null;
+        if (type == NotificationType.CHAT_MESSAGE) {
+            Object avatar = data != null ? data.get("senderAvatar") : null;
+            if (avatar instanceof String avatarUrl && !avatarUrl.isBlank()) {
+                icon = avatarUrl;
+            }
+            Long conversationId = extractLong(data, "conversationId", referenceId);
+            if (conversationId != null) {
+                tag = "chat-" + conversationId;
+            } else {
+                tag = "chat";
+            }
+        }
         return PushMessage.builder()
                 .title(title)
                 .body(body)
                 .url(buildTargetUrl(type, referenceId, data))
+                .icon(icon)
+                .tag(tag)
                 .type(type)
                 .notificationId(saved != null ? saved.getId() : null)
                 .data(data)
                 .build();
+    }
+
+    private Long extractLong(Map<String, Object> data, String key, Long fallback) {
+        if (data != null && data.get(key) instanceof Number number) {
+            return number.longValue();
+        }
+        return fallback;
     }
 
     private String buildTargetUrl(NotificationType type, Long referenceId, Map<String, Object> data) {
@@ -666,8 +801,11 @@ public class NotificationServiceImpl implements NotificationService {
         return switch (type) {
             case FRIEND_POST, POST_LIKE, POST_COMMENT, COMMENT_REPLY, MENTION, POST_SHARE, FRIEND_SHARE ->
                     postId != null ? "/posts/" + postId : "/";
-            case CHAT_MESSAGE -> referenceId != null ? "/chats/" + referenceId : "/chats";
-            case FRIEND_REQUEST, FRIEND_ACCEPTED -> "/settings/notifications";
+            case CHAT_MESSAGE -> {
+                Long conversationId = extractLong(data, "conversationId", referenceId);
+                yield conversationId != null ? "/messages/" + conversationId : "/messages";
+            }
+            case FRIEND_REQUEST, FRIEND_ACCEPTED -> "/";
         };
     }
 

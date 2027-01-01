@@ -1,9 +1,11 @@
 package com.kh.chamreunvira.springboot.service;
 
+import com.kh.chamreunvira.springboot.dto.ChatConversationMuteEvent;
 import com.kh.chamreunvira.springboot.dto.ChatConversationRequest;
 import com.kh.chamreunvira.springboot.dto.ChatConversationResponse;
 import com.kh.chamreunvira.springboot.dto.ChatMessageResponse;
 import com.kh.chamreunvira.springboot.dto.ChatReadReceiptEvent;
+import com.kh.chamreunvira.springboot.dto.ChatUnreadSyncEvent;
 import com.kh.chamreunvira.springboot.enumz.ChatConversationType;
 import com.kh.chamreunvira.springboot.enumz.ChatMessageType;
 import com.kh.chamreunvira.springboot.enumz.ListingCondition;
@@ -14,9 +16,11 @@ import com.kh.chamreunvira.springboot.enumz.UploadFileType;
 import com.kh.chamreunvira.springboot.event.ChatMessageSentEvent;
 import com.kh.chamreunvira.springboot.mapper.exception.CustomMessageException;
 import com.kh.chamreunvira.springboot.model.ChatConversation;
+import com.kh.chamreunvira.springboot.model.ChatConversationMute;
 import com.kh.chamreunvira.springboot.model.ChatMessage;
 import com.kh.chamreunvira.springboot.model.MarketplaceListing;
 import com.kh.chamreunvira.springboot.model.User;
+import com.kh.chamreunvira.springboot.repository.ChatConversationMuteRepository;
 import com.kh.chamreunvira.springboot.repository.ChatConversationRepository;
 import com.kh.chamreunvira.springboot.repository.ChatMessageRepository;
 import com.kh.chamreunvira.springboot.repository.MarketplaceListingRepository;
@@ -51,6 +55,8 @@ class ChatServiceTest {
     @Mock
     private ChatConversationRepository chatConversationRepository;
     @Mock
+    private ChatConversationMuteRepository chatConversationMuteRepository;
+    @Mock
     private ChatMessageRepository chatMessageRepository;
     @Mock
     private MarketplaceListingRepository marketplaceListingRepository;
@@ -66,6 +72,8 @@ class ChatServiceTest {
     private ChatRealtimeService chatRealtimeService;
     @Mock
     private UserPresenceService userPresenceService;
+    @Mock
+    private ActiveConversationService activeConversationService;
     @Mock
     private ApplicationEventPublisher eventPublisher;
 
@@ -279,6 +287,95 @@ class ChatServiceTest {
         assertEquals(2L, receipt.getReaderId());
         assertEquals(List.of(11L, 12L), receipt.getMessageIds());
         assertNotNull(receipt.getReadAt());
+
+        ArgumentCaptor<ChatUnreadSyncEvent> syncCaptor = ArgumentCaptor.forClass(ChatUnreadSyncEvent.class);
+        verify(chatRealtimeService).sendUnreadSync(eq("customer@example.com"), syncCaptor.capture());
+        ChatUnreadSyncEvent sync = syncCaptor.getValue();
+        assertEquals("UNREAD_SYNC", sync.getEventType());
+        assertEquals(50L, sync.getConversationId());
+        assertEquals(0L, sync.getUnreadCount());
+    }
+
+    @Test
+    void markConversationRead_broadcastsTotalUnreadSyncToAllOwnDevices() {
+        ChatConversation conversation = conversation(50L, seller, customer, null);
+        when(authService.getCurrentUser()).thenReturn(customer);
+        when(chatConversationRepository.findByIdForUser(50L, 2L)).thenReturn(Optional.of(conversation));
+        when(chatMessageRepository.findUnreadMessageIds(50L, 2L)).thenReturn(List.of(11L));
+        when(chatMessageRepository.markConversationRead(eq(50L), eq(2L), any(Instant.class))).thenReturn(1);
+        when(chatMessageRepository.countUnreadByUserId(2L)).thenReturn(4L);
+
+        chatService.markConversationRead(50L);
+
+        ArgumentCaptor<ChatUnreadSyncEvent> syncCaptor = ArgumentCaptor.forClass(ChatUnreadSyncEvent.class);
+        verify(chatRealtimeService).sendUnreadSync(eq("customer@example.com"), syncCaptor.capture());
+        assertEquals(4L, syncCaptor.getValue().getUnreadCount());
+        assertEquals(50L, syncCaptor.getValue().getConversationId());
+    }
+
+    @Test
+    void setConversationMuted_persistsAndBroadcastsToOwnDevices() {
+        ChatConversation conversation = conversation(50L, seller, customer, null);
+        when(authService.getCurrentUser()).thenReturn(customer);
+        when(chatConversationRepository.findByIdForUser(50L, 2L)).thenReturn(Optional.of(conversation));
+        when(chatConversationMuteRepository.findByConversationIdAndUserId(50L, 2L))
+                .thenReturn(Optional.empty());
+        when(chatConversationMuteRepository.existsByConversationIdAndUserId(50L, 2L)).thenReturn(true);
+
+        ChatConversationResponse response = chatService.setConversationMuted(50L, true);
+
+        assertTrue(response.isMuted());
+        ArgumentCaptor<ChatConversationMute> muteCaptor = ArgumentCaptor.forClass(ChatConversationMute.class);
+        verify(chatConversationMuteRepository).save(muteCaptor.capture());
+        assertEquals(50L, muteCaptor.getValue().getConversation().getId());
+        assertEquals(2L, muteCaptor.getValue().getUser().getId());
+        ArgumentCaptor<ChatConversationMuteEvent> eventCaptor =
+                ArgumentCaptor.forClass(ChatConversationMuteEvent.class);
+        verify(chatRealtimeService).sendMuteUpdate(eq("customer@example.com"), eventCaptor.capture());
+        assertEquals("CONVERSATION_MUTED", eventCaptor.getValue().getEventType());
+        assertTrue(eventCaptor.getValue().isMuted());
+    }
+
+    @Test
+    void setConversationMutedFalse_deletesMuteRowAndReturnsUnmuted() {
+        ChatConversation conversation = conversation(50L, seller, customer, null);
+        when(authService.getCurrentUser()).thenReturn(customer);
+        when(chatConversationRepository.findByIdForUser(50L, 2L)).thenReturn(Optional.of(conversation));
+        when(chatConversationMuteRepository.existsByConversationIdAndUserId(50L, 2L)).thenReturn(false);
+
+        ChatConversationResponse response = chatService.setConversationMuted(50L, false);
+
+        assertFalse(response.isMuted());
+        verify(chatConversationMuteRepository).deleteByConversationIdAndUserId(50L, 2L);
+        verify(chatConversationMuteRepository, never()).save(any());
+        verify(chatRealtimeService).sendMuteUpdate(eq("customer@example.com"), any());
+    }
+
+    @Test
+    void setActiveConversation_requiresParticipantAndTracksActiveState() {
+        ChatConversation conversation = conversation(50L, seller, customer, null);
+        when(authService.getCurrentUser()).thenReturn(customer);
+        when(chatConversationRepository.findByIdForUser(50L, 2L)).thenReturn(Optional.of(conversation));
+
+        chatService.setActiveConversation(50L);
+
+        verify(activeConversationService).setActiveConversation(2L, 50L);
+
+        chatService.clearActiveConversation(50L);
+        verify(activeConversationService).clearActiveConversation(2L, 50L);
+    }
+
+    @Test
+    void setActiveConversation_forNonParticipant_isNotFound() {
+        when(authService.getCurrentUser()).thenReturn(thirdUser);
+        when(chatConversationRepository.findByIdForUser(50L, 3L)).thenReturn(Optional.empty());
+
+        CustomMessageException ex = assertThrows(CustomMessageException.class, () ->
+                chatService.setActiveConversation(50L)
+        );
+
+        assertEquals(404, ex.getStatus());
+        verifyNoInteractions(activeConversationService);
     }
 
     @Test

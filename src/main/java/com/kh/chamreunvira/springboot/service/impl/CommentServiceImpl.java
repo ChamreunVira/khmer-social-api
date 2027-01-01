@@ -33,6 +33,8 @@ public class CommentServiceImpl implements CommentService {
     @Override
     @Transactional
     public Comment create(Long postId , CommentRequest request) {
+        // Enforce post visibility before allowing a comment or reply.
+        postService.getById(postId);
         Comment comment = new Comment();
         comment.setContent(request.getContent());
         Post post = postService.fetchPostById(postId);
@@ -89,6 +91,7 @@ public class CommentServiceImpl implements CommentService {
     @Override
     @Transactional(readOnly = true)
     public List<CommentResponse> getCommentsByPostId(Long postId) {
+        postService.getById(postId);
         Post post = postService.fetchPostById(postId);
         return postMapper.mapperToResponseFromComment(post.getComments());
     }

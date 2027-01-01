@@ -6,16 +6,19 @@ import com.kh.chamreunvira.springboot.dto.NotificationResponse;
 import com.kh.chamreunvira.springboot.dto.PageResponse;
 import com.kh.chamreunvira.springboot.dto.PushPublicKeyResponse;
 import com.kh.chamreunvira.springboot.dto.PushSubscriptionRequest;
+import com.kh.chamreunvira.springboot.enumz.ChatMessageType;
 import com.kh.chamreunvira.springboot.enumz.FriendRequestStatus;
 import com.kh.chamreunvira.springboot.enumz.NotificationType;
 import com.kh.chamreunvira.springboot.enumz.PostVisibility;
 import com.kh.chamreunvira.springboot.mapper.exception.CustomMessageException;
-import com.kh.chamreunvira.springboot.model.FriendRequest;
+import com.kh.chamreunvira.springboot.model.ChatMessage;
 import com.kh.chamreunvira.springboot.model.Notification;
 import com.kh.chamreunvira.springboot.model.NotificationPreference;
 import com.kh.chamreunvira.springboot.model.Post;
 import com.kh.chamreunvira.springboot.model.PushSubscription;
 import com.kh.chamreunvira.springboot.model.User;
+import com.kh.chamreunvira.springboot.repository.ChatConversationMuteRepository;
+import com.kh.chamreunvira.springboot.repository.ChatMessageRepository;
 import com.kh.chamreunvira.springboot.repository.FriendRequestRepository;
 import com.kh.chamreunvira.springboot.repository.NotificationPreferenceRepository;
 import com.kh.chamreunvira.springboot.repository.NotificationRepository;
@@ -24,6 +27,7 @@ import com.kh.chamreunvira.springboot.repository.PushSubscriptionRepository;
 import com.kh.chamreunvira.springboot.repository.UserRepository;
 import com.kh.chamreunvira.springboot.security.AuthService;
 import com.kh.chamreunvira.springboot.service.impl.NotificationServiceImpl;
+import com.kh.chamreunvira.springboot.service.push.PushMessage;
 import com.kh.chamreunvira.springboot.service.push.WebPushClient;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -62,6 +66,12 @@ class NotificationServiceTest {
     @Mock
     private PostRepository postRepository;
     @Mock
+    private ChatMessageRepository chatMessageRepository;
+    @Mock
+    private ChatConversationMuteRepository chatConversationMuteRepository;
+    @Mock
+    private ActiveConversationService activeConversationService;
+    @Mock
     private AuthService authService;
     @Mock
     private NotificationRealtimeService realtimeService;
@@ -88,14 +98,10 @@ class NotificationServiceTest {
 
     @Test
     void notifyFriendsOfNewPost_notifiesAllAcceptedFriendsAndNotAuthor() {
-        FriendRequest fr1 = new FriendRequest(10L, alice, bob, FriendRequestStatus.ACCEPTED, null);
-        FriendRequest fr2 = new FriendRequest(11L, carol, alice, FriendRequestStatus.ACCEPTED, null);
-
         when(userRepository.findById(1L)).thenReturn(Optional.of(alice));
         when(postRepository.findById(55L)).thenReturn(Optional.empty());
-        when(friendRequestRepository.findBySenderAndStatusOrReceiverAndStatus(
-                alice, FriendRequestStatus.ACCEPTED, alice, FriendRequestStatus.ACCEPTED
-        )).thenReturn(List.of(fr1, fr2));
+        when(friendRequestRepository.findFriendIdsByStatus(1L, FriendRequestStatus.ACCEPTED))
+                .thenReturn(List.of(2L, 3L, 1L));
         when(userRepository.getReferenceById(2L)).thenReturn(bob);
         when(userRepository.getReferenceById(3L)).thenReturn(carol);
         when(notificationRepository.findByDedupeKeyIn(anyCollection())).thenReturn(List.of());
@@ -298,6 +304,171 @@ class NotificationServiceTest {
         assertEquals(List.of("CHAT_MESSAGE:777:2", "CHAT_MESSAGE:777:3"),
                 captor.getAllValues().stream().map(Notification::getDedupeKey).toList());
         assertTrue(captor.getAllValues().stream().allMatch(n -> n.getReferenceId().equals(40L)));
+    }
+
+    @Test
+    void notifyChatMessage_includesSenderAvatarPreviewAndMessagesTarget() {
+        when(userRepository.findById(1L)).thenReturn(Optional.of(alice));
+        when(userRepository.findById(2L)).thenReturn(Optional.of(bob));
+        when(chatMessageRepository.findById(888L)).thenReturn(Optional.of(ChatMessage.builder()
+                .id(888L)
+                .sender(alice)
+                .content("Hello Bob!")
+                .type(ChatMessageType.TEXT)
+                .build()));
+        when(notificationRepository.findByDedupeKey(anyString())).thenReturn(Optional.empty());
+        when(notificationRepository.save(any(Notification.class))).thenAnswer(inv -> {
+            Notification notification = inv.getArgument(0);
+            notification.setId(301L);
+            notification.setCreatedAt(Instant.now());
+            return notification;
+        });
+
+        List<NotificationResponse> created = notificationService.notifyChatMessage(
+                40L, 888L, 1L, List.of(2L)
+        );
+
+        assertEquals(1, created.size());
+        NotificationResponse response = created.getFirst();
+        assertEquals("alice", response.getTitle());
+        assertEquals("Hello Bob!", response.getBody());
+        assertEquals("https://example.com/avatar.png", response.getActor().getProfile());
+        assertEquals(40L, ((Number) response.getData().get("conversationId")).longValue());
+        assertEquals("alice", response.getData().get("senderName"));
+
+        ArgumentCaptor<PushMessage> pushCaptor = ArgumentCaptor.forClass(PushMessage.class);
+        verify(pushNotificationService).send(eq(2L), eq(NotificationType.CHAT_MESSAGE), pushCaptor.capture());
+        PushMessage push = pushCaptor.getValue();
+        assertEquals("/messages/40", push.getUrl());
+        assertEquals("https://example.com/avatar.png", push.getIcon());
+        assertEquals("chat-40", push.getTag());
+        assertEquals("Hello Bob!", push.getBody());
+    }
+
+    @Test
+    void notifyChatMessage_usesImageAndFilePreviewTextForAttachments() {
+        when(userRepository.findById(1L)).thenReturn(Optional.of(alice));
+        when(userRepository.findById(2L)).thenReturn(Optional.of(bob));
+        when(chatMessageRepository.findById(889L)).thenReturn(Optional.of(ChatMessage.builder()
+                .id(889L)
+                .sender(alice)
+                .type(ChatMessageType.IMAGE)
+                .build()));
+        when(notificationRepository.findByDedupeKey(anyString())).thenReturn(Optional.empty());
+        when(notificationRepository.save(any(Notification.class))).thenAnswer(inv -> {
+            Notification notification = inv.getArgument(0);
+            notification.setId(302L);
+            notification.setCreatedAt(Instant.now());
+            return notification;
+        });
+
+        List<NotificationResponse> imageNotification = notificationService.notifyChatMessage(
+                40L, 889L, 1L, List.of(2L)
+        );
+        assertEquals("sent an image", imageNotification.getFirst().getBody());
+
+        when(chatMessageRepository.findById(890L)).thenReturn(Optional.of(ChatMessage.builder()
+                .id(890L)
+                .sender(alice)
+                .type(ChatMessageType.FILE)
+                .build()));
+        when(notificationRepository.findByDedupeKey(anyString())).thenReturn(Optional.empty());
+
+        List<NotificationResponse> fileNotification = notificationService.notifyChatMessage(
+                40L, 890L, 1L, List.of(2L)
+        );
+        assertEquals("sent a file", fileNotification.getFirst().getBody());
+    }
+
+    @Test
+    void notifyChatMessage_skipsMutedConversation() {
+        when(userRepository.findById(1L)).thenReturn(Optional.of(alice));
+        when(chatConversationMuteRepository.existsByConversationIdAndUserId(40L, 2L)).thenReturn(true);
+
+        List<NotificationResponse> created = notificationService.notifyChatMessage(
+                40L, 777L, 1L, List.of(2L)
+        );
+
+        assertTrue(created.isEmpty());
+        verify(notificationRepository, never()).save(any());
+        verifyNoInteractions(pushNotificationService);
+    }
+
+    @Test
+    void notifyChatMessage_skipsRecipientActivelyViewingConversation() {
+        when(userRepository.findById(1L)).thenReturn(Optional.of(alice));
+        when(activeConversationService.isActivelyViewing(2L, 40L)).thenReturn(true);
+
+        List<NotificationResponse> created = notificationService.notifyChatMessage(
+                40L, 777L, 1L, List.of(2L)
+        );
+
+        assertTrue(created.isEmpty());
+        verify(notificationRepository, never()).save(any());
+        verifyNoInteractions(pushNotificationService);
+    }
+
+    @Test
+    void notifyChatMessage_respectsDisabledPrivateMessagePreference() {
+        when(userRepository.findById(1L)).thenReturn(Optional.of(alice));
+        when(userRepository.findById(2L)).thenReturn(Optional.of(bob));
+        when(notificationRepository.findByDedupeKey(anyString())).thenReturn(Optional.empty());
+        when(notificationPreferenceRepository.findByUserIdAndNotificationType(2L, NotificationType.CHAT_MESSAGE))
+                .thenReturn(Optional.of(NotificationPreference.builder()
+                        .user(bob)
+                        .notificationType(NotificationType.CHAT_MESSAGE)
+                        .inAppEnabled(false)
+                        .pushEnabled(false)
+                        .build()));
+
+        List<NotificationResponse> created = notificationService.notifyChatMessage(
+                40L, 777L, 1L, List.of(2L)
+        );
+
+        assertTrue(created.isEmpty());
+        verify(notificationRepository, never()).save(any());
+        verifyNoInteractions(realtimeService);
+        verifyNoInteractions(pushNotificationService);
+    }
+
+    @Test
+    void notifyChatMessage_withPushOnlyPreferenceStillSendsPushWithoutInAppNotification() {
+        when(userRepository.findById(1L)).thenReturn(Optional.of(alice));
+        when(userRepository.findById(2L)).thenReturn(Optional.of(bob));
+        when(notificationRepository.findByDedupeKey(anyString())).thenReturn(Optional.empty());
+        when(notificationPreferenceRepository.findByUserIdAndNotificationType(2L, NotificationType.CHAT_MESSAGE))
+                .thenReturn(Optional.of(NotificationPreference.builder()
+                        .user(bob)
+                        .notificationType(NotificationType.CHAT_MESSAGE)
+                        .inAppEnabled(false)
+                        .pushEnabled(true)
+                        .build()));
+
+        List<NotificationResponse> created = notificationService.notifyChatMessage(
+                40L, 777L, 1L, List.of(2L)
+        );
+
+        assertTrue(created.isEmpty());
+        verify(notificationRepository, never()).save(any());
+        verifyNoInteractions(realtimeService);
+        ArgumentCaptor<PushMessage> pushCaptor = ArgumentCaptor.forClass(PushMessage.class);
+        verify(pushNotificationService).send(
+                eq(2L),
+                eq(NotificationType.CHAT_MESSAGE),
+                pushCaptor.capture()
+        );
+        assertEquals("/messages/40", pushCaptor.getValue().getUrl());
+    }
+
+    @Test
+    void notifyChatMessage_neverNotifiesSender() {
+        List<NotificationResponse> created = notificationService.notifyChatMessage(
+                40L, 777L, 1L, List.of(1L)
+        );
+
+        assertTrue(created.isEmpty());
+        verifyNoInteractions(notificationRepository);
+        verifyNoInteractions(pushNotificationService);
     }
 
     @Test

@@ -23,4 +23,10 @@ public interface ChatService {
     int markConversationRead(Long conversationId);
 
     long getMyUnreadCount();
+
+    ChatConversationResponse setConversationMuted(Long conversationId, boolean muted);
+
+    void setActiveConversation(Long conversationId);
+
+    void clearActiveConversation(Long conversationId);
 }

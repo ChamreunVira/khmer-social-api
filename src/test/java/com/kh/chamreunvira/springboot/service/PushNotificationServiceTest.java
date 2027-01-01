@@ -96,6 +96,38 @@ class PushNotificationServiceTest {
     }
 
     @Test
+    void send_chatMessageIncludesSenderIconTagAndTopLevelMetadata() {
+        User user = user(1L);
+        PushSubscription sub = subscription(1L, user, "https://push.example/chat");
+        when(notificationPreferenceRepository.findByUserIdAndNotificationType(1L, NotificationType.CHAT_MESSAGE))
+                .thenReturn(Optional.empty());
+        when(pushSubscriptionRepository.findByUserId(1L)).thenReturn(List.of(sub));
+        when(webPushClient.isConfigured()).thenReturn(true);
+        when(webPushClient.sendWithRetry(eq(sub), anyString())).thenReturn(WebPushResult.success(201));
+
+        pushService.send(1L, NotificationType.CHAT_MESSAGE, PushMessage.builder()
+                .title("Alice")
+                .body("Hello")
+                .url("/messages/42")
+                .icon("https://cdn/avatar.png")
+                .tag("chat-42")
+                .type(NotificationType.CHAT_MESSAGE)
+                .notificationId(90L)
+                .data(Map.of(
+                        "conversationId", 42L,
+                        "senderName", "Alice",
+                        "senderAvatar", "https://cdn/avatar.png",
+                        "preview", "Hello"
+                ))
+                .build());
+
+        verify(webPushClient).sendWithRetry(eq(sub), contains("\"icon\":\"https://cdn/avatar.png\""));
+        verify(webPushClient).sendWithRetry(eq(sub), contains("\"tag\":\"chat-42\""));
+        verify(webPushClient).sendWithRetry(eq(sub), contains("\"conversationId\":42"));
+        verify(webPushClient).sendWithRetry(eq(sub), contains("\"senderName\":\"Alice\""));
+    }
+
+    @Test
     void send_skipsWhenPushPreferenceDisabled() {
         NotificationPreference disabled = NotificationPreference.builder()
                 .user(user(1L))

@@ -26,6 +26,7 @@ public class ChatConversationResponse {
     private String lastMessagePreview;
     private Instant lastMessageAt;
     private long unreadCount;
+    private boolean muted;
     private Instant createdAt;
     private Instant updatedAt;
 }
