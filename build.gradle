@@ -33,6 +33,9 @@ dependencies {
     runtimeOnly 'io.jsonwebtoken:jjwt-jackson:0.12.6'
     implementation 'com.cloudinary:cloudinary-http5:2.0.0'
 
+    // LiveKit real-time video/audio (server SDK)
+    implementation 'io.livekit:livekit-server:0.17.1'
+
     // Database
     implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
     runtimeOnly 'org.postgresql:postgresql'

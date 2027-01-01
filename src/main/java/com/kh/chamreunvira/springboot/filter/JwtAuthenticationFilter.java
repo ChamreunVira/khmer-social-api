@@ -25,7 +25,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private final UserDetailsService userDetailsService;
     private final JwtService jwtService;
 
-    private static final List<String> PUBLIC_URL = List.of("/auth/login" , "/auth/register");
+    private static final List<String> PUBLIC_URL = List.of("/auth/login", "/auth/register", "/calls/livekit/webhook");
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)

@@ -59,6 +59,7 @@ In simple terms:
 - **Marketplace:** create listings with up to 6 images, filter by category, condition, price, status, search, and mark as sold.
 - **Chats:** one-to-one direct chats between any two users, group chats, marketplace customer-seller chats tied to a listing, text or media messages, read receipts, unread counts, per-conversation muting, and real-time delivery over WebSocket.
 - **Notifications:** notification list, unread count, mark read, mark all read, per-type notification preferences, active-conversation suppression, message previews, and multi-device Web Push subscriptions.
+- **Calls:** secure 1-to-1 and group audio/video calls powered by LiveKit Cloud, with server-signed join tokens, friend-only invitations, accept/reject/cancel/leave/end flows, host participant removal, group invitations, call history, expiry cleanup, and LiveKit webhooks. Incoming call events are delivered over STOMP at `/user/queue/call-events`.
 - **Real-time:** STOMP WebSocket notifications plus VAPID Web Push delivery for friend posts, likes, comments, replies, mentions, shares, friend requests/acceptance, and direct/group chat messages.
 
 ---
@@ -74,6 +75,7 @@ In simple terms:
 | ORM | Hibernate / Spring Data JPA |
 | File storage | Cloudinary (`cloudinary-http5`) |
 | Real-time | Spring WebSocket, STOMP, simple in-memory broker |
+| Calls | LiveKit Cloud (`io.livekit:livekit-server`) |
 | Build | Gradle |
 | Tests | JUnit 5, Spring Boot Test |
 | Container | Docker (multi-stage build) |
@@ -102,6 +104,7 @@ src/main/java/com/kh/chamreunvira/springboot/
 src/main/resources/application.properties
 docs/architecture.svg   # System architecture diagram
 docs/erd.svg            # Database ERD
+docs/AI_CONTEXT.md      # AI coding-agent orientation notes
 docker-compose.yml      # Local PostgreSQL service
 Dockerfile              # API container image
 ```
@@ -190,6 +193,12 @@ VAPID_SUBJECT="mailto:admin@khsocial.com"
 PUSH_ENABLED="true"
 PUSH_TTL_SECONDS="86400"
 PUSH_ICON="/icons/icon-192.png"
+LIVEKIT_URL="wss://your-project.livekit.cloud"
+LIVEKIT_API_KEY="your-livekit-api-key"
+LIVEKIT_API_SECRET="your-livekit-api-secret"
+LIVEKIT_TOKEN_TTL_SECONDS="3600"
+LIVEKIT_INVITATION_TTL_SECONDS="60"
+LIVEKIT_MAX_GROUP_PARTICIPANTS="20"
 ```
 
 | Variable | Required | Meaning |
@@ -208,6 +217,12 @@ PUSH_ICON="/icons/icon-192.png"
 | `PUSH_ENABLED` | No | Enable/disable Web Push delivery (default `true`) |
 | `PUSH_TTL_SECONDS` | No | Push message TTL in seconds (default `86400`) |
 | `PUSH_ICON` | No | Notification icon path (default `/icons/icon-192.png`) |
+| `LIVEKIT_URL` | For calls | LiveKit project URL, e.g. `wss://your-project.livekit.cloud` |
+| `LIVEKIT_API_KEY` | For calls | LiveKit API key (server-only) |
+| `LIVEKIT_API_SECRET` | For calls | LiveKit API secret (server-only — never expose to clients) |
+| `LIVEKIT_TOKEN_TTL_SECONDS` | No | Join token lifetime in seconds (default `3600`) |
+| `LIVEKIT_INVITATION_TTL_SECONDS` | No | Incoming-call ring timeout in seconds (default `60`) |
+| `LIVEKIT_MAX_GROUP_PARTICIPANTS` | No | Maximum participants per group call (default `20`) |
 | `PORT` | No | Server port (default `8080`) |
 
 Generate a VAPID key pair with a Web Push library (for example `npx web-push generate-vapid-keys`) and keep `VAPID_PRIVATE_KEY` only on the backend. If push keys are omitted, in-app notifications and STOMP real-time delivery continue to work while Web Push is skipped.
@@ -219,6 +234,8 @@ openssl rand -base64 48 | tr '+/' '-_' | tr -d '='
 ```
 
 Web Push uses VAPID with a pure-JDK implementation, so no extra push SDK dependency is required. Configure `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, and optionally `VAPID_SUBJECT`/`PUSH_ENABLED`/`PUSH_TTL_SECONDS`/`PUSH_ICON` as shown above. Push delivery runs asynchronously, retries temporary failures, removes invalid/expired subscriptions (for example `404`/`410`), and a scheduled cleanup job prunes old notifications (180 days) and stale push subscriptions (90 days).
+
+For calls, create a LiveKit Cloud project and copy its WebSocket URL, API key, and API secret into the **backend** `.env` only. Never put `LIVEKIT_API_SECRET` (or any `LIVEKIT_*` value) in the frontend environment. Optionally configure the LiveKit webhook URL `https://<backend-host>/api/v1/calls/livekit/webhook` in the LiveKit dashboard so room/participant events are synced automatically. If the three required LiveKit variables are missing, call endpoints return `503 Service Unavailable`.
 
 ### 4. Load environment variables and run
 
@@ -460,6 +477,27 @@ Conversation responses include the other participant, `otherParticipantOnline`, 
 | `GET` | `/notification-preferences` | Get per-type preferences (defaults to enabled when no row exists) |
 | `PUT` | `/notification-preferences` | Update per-type `inAppEnabled` / `pushEnabled` preferences for the current user |
 
+### Calls
+
+| Method | Path | Description |
+|---|---|---|
+| `POST` | `/calls/direct` | Start a 1-to-1 audio/video call with an accepted friend (`inviteeId`, `callType`) |
+| `POST` | `/calls/groups` | Create a group call (`title`, `participantIds`, `callType`) with accepted friends |
+| `GET` | `/calls/history?page=0&size=20` | Paginated call history for the current user |
+| `GET` | `/calls/invitations/pending` | Pending, unexpired incoming call invitations |
+| `GET` | `/calls/{callId}` | Get call details, participants, and viewer capabilities |
+| `POST` | `/calls/{callId}/token` | Issue a short-lived LiveKit join token after membership checks |
+| `POST` | `/calls/{callId}/accept` | Accept a pending call invitation (invitee only) |
+| `POST` | `/calls/{callId}/reject` | Reject a pending call invitation (invitee only) |
+| `POST` | `/calls/{callId}/cancel` | Cancel an active call (host only) |
+| `POST` | `/calls/{callId}/leave` | Leave an active call |
+| `POST` | `/calls/{callId}/end` | End an active call (host only) |
+| `POST` | `/calls/{callId}/invite` | Invite more accepted friends to a group call (`participantIds`) |
+| `POST` | `/calls/{callId}/participants/{userId}/remove` | Remove a participant from a group call (host only) |
+| `POST` | `/calls/livekit/webhook` | LiveKit server webhook, verified by LiveKit signature — Public |
+
+Call responses include `type` (`DIRECT`/`GROUP`), `callType` (`AUDIO`/`VIDEO`), `status` (`ACTIVE`/`ENDED`/`CANCELLED`), participants, and viewer-specific flags `myRole`, `myStatus`, `canJoin`, `canEnd`, `canCancel`, and `canInvite`. Only accepted friends can be called or invited. LiveKit secrets never leave the backend; clients receive only the signed join token and `wss://` URL. Unanswered invitations expire after `LIVEKIT_INVITATION_TTL_SECONDS`, and a scheduled job cleans up stale calls.
+
 ### Health
 
 | Method | Path | Description |
@@ -473,7 +511,7 @@ Conversation responses include the other participant, `otherParticipantOnline`, 
 The server sends notifications over STOMP WebSocket.
 
 - **WebSocket endpoint:** `ws://localhost:8080/api/v1/ws`
-- **Subscribe to:** `/user/queue/notifications` for new notifications, `/user/queue/notification-events` for read-state sync (`READ` / `READ_ALL`), `/user/queue/messages` for chat messages, and `/user/queue/chat-events` for presence, read-receipt, unread-sync (`UNREAD_SYNC`), and mute-change (`CONVERSATION_MUTED`) events
+- **Subscribe to:** `/user/queue/notifications` for new notifications, `/user/queue/notification-events` for read-state sync (`READ` / `READ_ALL`), `/user/queue/messages` for chat messages, `/user/queue/chat-events` for presence, read-receipt, unread-sync (`UNREAD_SYNC`), and mute-change (`CONVERSATION_MUTED`) events, and `/user/queue/call-events` for `CALL_INVITATION`, `CALL_UPDATED`, and `CALL_ENDED` call events
 - **Connect header:** `Authorization: Bearer <token>`
 
 When these actions happen, an async event listener creates a notification and pushes it to the recipient in real time:
