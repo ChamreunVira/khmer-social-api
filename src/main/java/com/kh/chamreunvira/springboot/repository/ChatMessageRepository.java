@@ -10,6 +10,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
 public interface ChatMessageRepository extends JpaRepository<ChatMessage, Long> {
@@ -32,6 +33,18 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessage, Long> 
               AND m.readAt IS NULL
             """)
     long countUnreadByUserId(@Param("userId") Long userId);
+
+    @Query("""
+            SELECT m.id FROM ChatMessage m
+            WHERE m.conversation.id = :conversationId
+              AND m.sender.id <> :userId
+              AND m.readAt IS NULL
+            ORDER BY m.id ASC
+            """)
+    List<Long> findUnreadMessageIds(
+            @Param("conversationId") Long conversationId,
+            @Param("userId") Long userId
+    );
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("""

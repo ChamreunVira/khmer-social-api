@@ -420,7 +420,7 @@ curl -X POST http://localhost:8080/api/v1/chats/conversations/1/messages \
 ```
 
 Message responses include `type` (`TEXT`, `IMAGE`, `AUDIO`, `VIDEO`), optional attachment fields, `isRead`, and `readAt`.
-Conversation responses include the other participant, an optional listing summary, the last message preview/time, and the current user's `unreadCount`.
+Conversation responses include the other participant, `otherParticipantOnline`, `otherParticipantLastSeenAt`, an optional listing summary, the last message preview/time, and the current user's `unreadCount`.
 
 ### Notifications
 
@@ -446,7 +446,7 @@ Conversation responses include the other participant, an optional listing summar
 The server sends notifications over STOMP WebSocket.
 
 - **WebSocket endpoint:** `ws://localhost:8080/api/v1/ws`
-- **Subscribe to:** `/user/queue/notifications` for notifications and `/user/queue/messages` for chat messages
+- **Subscribe to:** `/user/queue/notifications` for notifications, `/user/queue/messages` for chat messages, and `/user/queue/chat-events` for presence and read-receipt events
 - **Connect header:** `Authorization: Bearer <token>`
 
 When these actions happen, an async event listener creates a notification and pushes it to the recipient in real time:
@@ -459,6 +459,11 @@ When these actions happen, an async event listener creates a notification and pu
 | Someone sends you a chat message | `CHAT_MESSAGE` (reference ID is the conversation ID) |
 
 Chat messages are sent with the REST endpoint above. After a message is saved, the server pushes the `ChatMessageResponse` payload to `/user/queue/messages` for both participants in real time. A `CHAT_MESSAGE` notification is also created for the recipient.
+
+Online presence and read receipts are pushed to `/user/queue/chat-events`:
+
+- `PRESENCE` events (`userId`, `online`, `lastSeenAt`) are sent to conversation partners when a user's WebSocket session connects or disconnects. Multiple sessions per user are tracked so a user only appears offline after their last session closes.
+- `READ_RECEIPT` events (`conversationId`, `readerId`, `readAt`, `messageIds`) are sent to the other participant when `PATCH /chats/conversations/{id}/read` marks unread messages as read.
 
 Notifications are saved in `tbl_notification`, so the client can also fetch them later with the REST endpoints above. Chat messages are persisted in `tbl_chat_message`.
 

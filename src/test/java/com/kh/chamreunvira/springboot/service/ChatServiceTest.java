@@ -3,6 +3,7 @@ package com.kh.chamreunvira.springboot.service;
 import com.kh.chamreunvira.springboot.dto.ChatConversationRequest;
 import com.kh.chamreunvira.springboot.dto.ChatConversationResponse;
 import com.kh.chamreunvira.springboot.dto.ChatMessageResponse;
+import com.kh.chamreunvira.springboot.dto.ChatReadReceiptEvent;
 import com.kh.chamreunvira.springboot.enumz.ChatConversationType;
 import com.kh.chamreunvira.springboot.enumz.ChatMessageType;
 import com.kh.chamreunvira.springboot.enumz.ListingCondition;
@@ -63,6 +64,8 @@ class ChatServiceTest {
     private UploadValidator uploadValidator;
     @Mock
     private ChatRealtimeService chatRealtimeService;
+    @Mock
+    private UserPresenceService userPresenceService;
     @Mock
     private ApplicationEventPublisher eventPublisher;
 
@@ -260,12 +263,63 @@ class ChatServiceTest {
         ChatConversation conversation = conversation(50L, seller, customer, null);
         when(authService.getCurrentUser()).thenReturn(customer);
         when(chatConversationRepository.findByIdForUser(50L, 2L)).thenReturn(Optional.of(conversation));
+        when(chatMessageRepository.findUnreadMessageIds(50L, 2L)).thenReturn(List.of(11L, 12L));
         when(chatMessageRepository.markConversationRead(eq(50L), eq(2L), any(Instant.class))).thenReturn(2);
 
         int updated = chatService.markConversationRead(50L);
 
         assertEquals(2, updated);
         verify(chatMessageRepository).markConversationRead(eq(50L), eq(2L), any(Instant.class));
+
+        ArgumentCaptor<ChatReadReceiptEvent> receiptCaptor = ArgumentCaptor.forClass(ChatReadReceiptEvent.class);
+        verify(chatRealtimeService).sendReadReceipt(eq("seller@example.com"), receiptCaptor.capture());
+        ChatReadReceiptEvent receipt = receiptCaptor.getValue();
+        assertEquals("READ_RECEIPT", receipt.getEventType());
+        assertEquals(50L, receipt.getConversationId());
+        assertEquals(2L, receipt.getReaderId());
+        assertEquals(List.of(11L, 12L), receipt.getMessageIds());
+        assertNotNull(receipt.getReadAt());
+    }
+
+    @Test
+    void markConversationRead_withNoUnreadMessages_doesNotSendReceipt() {
+        ChatConversation conversation = conversation(50L, seller, customer, null);
+        when(authService.getCurrentUser()).thenReturn(customer);
+        when(chatConversationRepository.findByIdForUser(50L, 2L)).thenReturn(Optional.of(conversation));
+        when(chatMessageRepository.findUnreadMessageIds(50L, 2L)).thenReturn(List.of());
+        when(chatMessageRepository.markConversationRead(eq(50L), eq(2L), any(Instant.class))).thenReturn(0);
+
+        int updated = chatService.markConversationRead(50L);
+
+        assertEquals(0, updated);
+        verify(chatRealtimeService, never()).sendReadReceipt(any(), any());
+    }
+
+    @Test
+    void openConversation_includesOtherParticipantPresence() {
+        ChatConversation existing = ChatConversation.builder()
+                .id(77L)
+                .type(ChatConversationType.DIRECT)
+                .conversationKey("u1-2-direct")
+                .participantOne(seller)
+                .participantTwo(customer)
+                .lastMessageAt(Instant.now())
+                .createdAt(Instant.now())
+                .build();
+        Instant lastSeen = Instant.parse("2027-01-01T09:00:00Z");
+        when(authService.getCurrentUser()).thenReturn(customer);
+        when(userRepository.findById(1L)).thenReturn(Optional.of(seller));
+        when(chatConversationRepository.findByConversationKey("u1-2-direct")).thenReturn(Optional.of(existing));
+        when(chatMessageRepository.countByConversationIdAndSenderIdNotAndReadAtIsNull(77L, 2L)).thenReturn(0L);
+        when(userPresenceService.isOnline(1L)).thenReturn(true);
+        when(userPresenceService.getLastSeenAt(1L)).thenReturn(lastSeen);
+
+        ChatConversationResponse response = chatService.openConversation(
+                ChatConversationRequest.builder().recipientId(1L).build()
+        );
+
+        assertTrue(response.isOtherParticipantOnline());
+        assertEquals(lastSeen, response.getOtherParticipantLastSeenAt());
     }
 
     @Test

@@ -5,6 +5,7 @@ import com.kh.chamreunvira.springboot.dto.ChatConversationRequest;
 import com.kh.chamreunvira.springboot.dto.ChatConversationResponse;
 import com.kh.chamreunvira.springboot.dto.ChatListingResponse;
 import com.kh.chamreunvira.springboot.dto.ChatMessageResponse;
+import com.kh.chamreunvira.springboot.dto.ChatReadReceiptEvent;
 import com.kh.chamreunvira.springboot.dto.PageResponse;
 import com.kh.chamreunvira.springboot.enumz.ChatConversationType;
 import com.kh.chamreunvira.springboot.enumz.ChatMessageType;
@@ -24,6 +25,7 @@ import com.kh.chamreunvira.springboot.security.AuthService;
 import com.kh.chamreunvira.springboot.service.ChatRealtimeService;
 import com.kh.chamreunvira.springboot.service.ChatService;
 import com.kh.chamreunvira.springboot.service.StorageService;
+import com.kh.chamreunvira.springboot.service.UserPresenceService;
 import com.kh.chamreunvira.springboot.utils.UploadValidator;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
@@ -36,6 +38,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.time.Instant;
+import java.util.List;
 
 @Service
 @RequiredArgsConstructor
@@ -52,6 +55,7 @@ public class ChatServiceImpl implements ChatService {
     private final StorageService storageService;
     private final UploadValidator uploadValidator;
     private final ChatRealtimeService chatRealtimeService;
+    private final UserPresenceService userPresenceService;
     private final ApplicationEventPublisher eventPublisher;
 
     @Override
@@ -230,11 +234,32 @@ public class ChatServiceImpl implements ChatService {
     public int markConversationRead(Long conversationId) {
         User currentUser = authService.getCurrentUser();
         ChatConversation conversation = getConversationForUser(conversationId, currentUser.getId());
-        return chatMessageRepository.markConversationRead(
+        Instant readAt = Instant.now();
+        List<Long> unreadMessageIds = chatMessageRepository.findUnreadMessageIds(
+                conversation.getId(),
+                currentUser.getId()
+        );
+        int updated = chatMessageRepository.markConversationRead(
                 conversation.getId(),
                 currentUser.getId(),
-                Instant.now()
+                readAt
         );
+        if (updated > 0) {
+            User otherParticipant = conversation.getOtherParticipant(currentUser.getId());
+            if (otherParticipant != null) {
+                chatRealtimeService.sendReadReceipt(
+                        otherParticipant.getEmail(),
+                        ChatReadReceiptEvent.builder()
+                                .eventType("READ_RECEIPT")
+                                .conversationId(conversation.getId())
+                                .readerId(currentUser.getId())
+                                .readAt(readAt)
+                                .messageIds(unreadMessageIds)
+                                .build()
+                );
+            }
+        }
+        return updated;
     }
 
     @Override
@@ -364,10 +389,13 @@ public class ChatServiceImpl implements ChatService {
                 currentUser.getId()
         );
 
+        Long otherParticipantId = otherParticipant != null ? otherParticipant.getId() : null;
         return ChatConversationResponse.builder()
                 .id(conversation.getId())
                 .type(conversation.getType())
                 .otherParticipant(otherParticipant != null ? toAuthorResponse(otherParticipant) : null)
+                .otherParticipantOnline(userPresenceService.isOnline(otherParticipantId))
+                .otherParticipantLastSeenAt(userPresenceService.getLastSeenAt(otherParticipantId))
                 .listing(toListingResponse(conversation.getListing()))
                 .lastMessagePreview(conversation.getLastMessagePreview())
                 .lastMessageAt(conversation.getLastMessageAt())

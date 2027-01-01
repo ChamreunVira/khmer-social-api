@@ -17,6 +17,8 @@ public class ChatConversationResponse {
     private Long id;
     private ChatConversationType type;
     private AuthorResponse otherParticipant;
+    private boolean otherParticipantOnline;
+    private Instant otherParticipantLastSeenAt;
     private ChatListingResponse listing;
     private String lastMessagePreview;
     private Instant lastMessageAt;
