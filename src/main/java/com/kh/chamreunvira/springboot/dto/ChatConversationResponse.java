@@ -1,0 +1,26 @@
+package com.kh.chamreunvira.springboot.dto;
+
+import com.kh.chamreunvira.springboot.enumz.ChatConversationType;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+import java.time.Instant;
+
+@Data
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
+public class ChatConversationResponse {
+
+    private Long id;
+    private ChatConversationType type;
+    private AuthorResponse otherParticipant;
+    private ChatListingResponse listing;
+    private String lastMessagePreview;
+    private Instant lastMessageAt;
+    private long unreadCount;
+    private Instant createdAt;
+    private Instant updatedAt;
+}

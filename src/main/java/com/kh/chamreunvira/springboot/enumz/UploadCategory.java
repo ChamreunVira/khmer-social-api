@@ -56,6 +56,13 @@ public enum UploadCategory {
             AllowedTypes.MEGABYTE * 10,
             AllowedTypes.IMAGE,
             "JPEG, PNG, WebP, GIF, or AVIF"
+    ),
+    CHAT_ATTACHMENT(
+            "social/chats/attachments",
+            "auto",
+            AllowedTypes.MEGABYTE * 25,
+            AllowedTypes.CHAT,
+            "an image, audio, or video file"
     );
 
     private final String folder;
@@ -73,6 +80,7 @@ public enum UploadCategory {
             case STORY_AUDIO -> "Story audio";
             case COMPANY_LOGO -> "Company logo";
             case MARKETPLACE_IMAGE -> "Marketplace photo";
+            case CHAT_ATTACHMENT -> "Chat attachment";
         };
     }
 
@@ -98,6 +106,21 @@ public enum UploadCategory {
                 UploadFileType.AAC,
                 UploadFileType.FLAC,
                 UploadFileType.WEBM
+        );
+        private static final Set<UploadFileType> CHAT = Set.of(
+                UploadFileType.JPEG,
+                UploadFileType.PNG,
+                UploadFileType.GIF,
+                UploadFileType.WEBP,
+                UploadFileType.AVIF,
+                UploadFileType.MP4,
+                UploadFileType.WEBM,
+                UploadFileType.OGG,
+                UploadFileType.MP3,
+                UploadFileType.WAV,
+                UploadFileType.FLAC,
+                UploadFileType.M4A,
+                UploadFileType.AAC
         );
     }
 }

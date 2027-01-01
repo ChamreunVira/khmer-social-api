@@ -55,4 +55,19 @@ public class NotificationEventListener {
             log.error("Failed to create FRIEND_ACCEPTED notification for requestId={}", event.requestId(), ex);
         }
     }
+
+    @Async("notificationExecutor")
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void onChatMessageSent(ChatMessageSentEvent event) {
+        try {
+            notificationService.createNotification(
+                    event.recipientId(),
+                    event.senderId(),
+                    NotificationType.CHAT_MESSAGE,
+                    event.conversationId()
+            );
+        } catch (Exception ex) {
+            log.error("Failed to create CHAT_MESSAGE notification for conversationId={}", event.conversationId(), ex);
+        }
+    }
 }

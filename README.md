@@ -1,6 +1,6 @@
 # Khmer Social API
 
-A social network backend built with **Java 21** and **Spring Boot 3**. It provides user accounts, posts, comments, likes, stories, friends, job posts, marketplace listings, notifications, and real-time updates over WebSocket.
+A social network backend built with **Java 21** and **Spring Boot 3**. It provides user accounts, posts, comments, likes, stories, friends, job posts, marketplace listings, real-time chats, notifications, and real-time updates over WebSocket.
 
 The API is simple REST over HTTP, protected by JWT, with **PostgreSQL** for data and **Cloudinary** for media files.
 
@@ -57,8 +57,9 @@ In simple terms:
 - **Friends:** send, accept, reject, list pending requests, get suggestions, and remove friends.
 - **Jobs:** create and manage job posts with company logo, job type, search, and pagination.
 - **Marketplace:** create listings with up to 6 images, filter by category, condition, price, status, search, and mark as sold.
+- **Chats:** one-to-one direct chats between any two users, marketplace customer-seller chats tied to a listing, text or media messages, read receipts, unread counts, and real-time delivery over WebSocket.
 - **Notifications:** notification list, unread count, mark read, mark all read, and Web Push subscription storage.
-- **Real-time:** STOMP WebSocket notifications for friend requests, accepted requests, and friends' new posts.
+- **Real-time:** STOMP WebSocket notifications for friend requests, accepted requests, friends' new posts, and new chat messages.
 
 ---
 
@@ -122,12 +123,16 @@ Dockerfile              # API container image
 | `tbl_user` | `tbl_friend_request` | One user can be sender or receiver in many requests |
 | `tbl_user` | `tbl_job_post` | One user authors many job posts |
 | `tbl_user` | `tbl_marketplace_listing` | One user sells many listings |
+| `tbl_user` | `tbl_chat_conversation` | One user can be participant one or two in many conversations |
+| `tbl_user` | `tbl_chat_message` | One user sends many chat messages |
 | `tbl_user` | `tbl_notification` | One user can be recipient or actor in many notifications |
 | `tbl_user` | `tbl_push_subscription` | One user has many push subscriptions |
 | `tbl_post` | `tbl_comment` | One post has many comments |
 | `tbl_post` | `tbl_like` | One post has many likes |
 | `tbl_post` | `tbl_post_images` | One post has many image URLs (ordered) |
 | `tbl_marketplace_listing` | `tbl_marketplace_listing_image` | One listing has many image URLs (ordered) |
+| `tbl_marketplace_listing` | `tbl_chat_conversation` | One listing can be the optional context of many customer-seller chats |
+| `tbl_chat_conversation` | `tbl_chat_message` | One conversation has many messages |
 
 > `tbl_notification.reference_id` is a soft reference. Its meaning depends on `type`: a post ID, a friend request ID, or a user ID.
 
@@ -369,6 +374,54 @@ Listing filters: `page`, `size`, `q`, `category`, `condition`, `minPrice`, `maxP
 - Condition: `NEW`, `LIKE_NEW`, `GOOD`, `FAIR`, `FOR_PARTS`
 - Category: `ELECTRONICS`, `FASHION`, `HOME_GARDEN`, `VEHICLES`, `PROPERTY`, `SPORTS`, `BABY_KIDS`, `BOOKS_MUSIC`, `BEAUTY`, `PETS`, `FOOD`, `SERVICES`, `OTHER`
 
+### Chats
+
+| Method | Path | Description |
+|---|---|---|
+| `POST` | `/chats/conversations` | Get or create a conversation (direct or marketplace) |
+| `POST` | `/chats/conversations/listing/{listingId}` | Get or create a customer-seller chat for a listing |
+| `GET` | `/chats/conversations?page=0&size=20` | List current user's conversations (newest activity first) |
+| `GET` | `/chats/conversations/{id}` | Get one conversation |
+| `DELETE` | `/chats/conversations/{id}` | Delete a conversation and its messages |
+| `GET` | `/chats/conversations/{id}/messages?page=0&size=30` | List messages in a conversation (newest first) |
+| `POST` | `/chats/conversations/{id}/messages` | Send a text message (JSON) |
+| `POST` | `/chats/conversations/{id}/messages` | Send a message with an attachment (multipart) |
+| `PATCH` | `/chats/conversations/{id}/read` | Mark all incoming messages in the conversation as read |
+| `GET` | `/chats/unread-count` | Get total unread chat message count |
+
+#### Conversation types
+
+- **Direct chat (`DIRECT`):** chat with any user for any purpose.
+  Send `{"recipientId": 2}` to `POST /chats/conversations`.
+- **Marketplace chat (`MARKETPLACE`):** chat between a customer and a listing seller, tied to a listing.
+  Send `{"listingId": 10}` (seller is inferred) or use `POST /chats/conversations/listing/10`.
+  A seller can also start a listing chat with a buyer by sending `{"listingId": 10, "recipientId": 2}`.
+- Conversations are unique per participant pair and listing, so calling the create endpoint again returns the existing conversation.
+- Only participants can view, send messages to, mark read, or delete a conversation.
+
+#### Send a message
+
+JSON text message:
+
+```bash
+curl -X POST http://localhost:8080/api/v1/chats/conversations/1/messages \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"content":"Hello, is this item still available?"}'
+```
+
+Multipart message with an attachment (image, audio, or video, max 25 MB):
+
+```bash
+curl -X POST http://localhost:8080/api/v1/chats/conversations/1/messages \
+  -H "Authorization: Bearer <token>" \
+  -F "content=Here is the photo" \
+  -F "attachment=@photo.png"
+```
+
+Message responses include `type` (`TEXT`, `IMAGE`, `AUDIO`, `VIDEO`), optional attachment fields, `isRead`, and `readAt`.
+Conversation responses include the other participant, an optional listing summary, the last message preview/time, and the current user's `unreadCount`.
+
 ### Notifications
 
 | Method | Path | Description |
@@ -393,7 +446,7 @@ Listing filters: `page`, `size`, `q`, `category`, `condition`, `minPrice`, `maxP
 The server sends notifications over STOMP WebSocket.
 
 - **WebSocket endpoint:** `ws://localhost:8080/api/v1/ws`
-- **Subscribe to:** `/user/queue/notifications`
+- **Subscribe to:** `/user/queue/notifications` for notifications and `/user/queue/messages` for chat messages
 - **Connect header:** `Authorization: Bearer <token>`
 
 When these actions happen, an async event listener creates a notification and pushes it to the recipient in real time:
@@ -403,8 +456,11 @@ When these actions happen, an async event listener creates a notification and pu
 | Someone sends you a friend request | `FRIEND_REQUEST` |
 | Someone accepts your friend request | `FRIEND_ACCEPTED` |
 | A friend publishes a new post | `FRIEND_POST` |
+| Someone sends you a chat message | `CHAT_MESSAGE` (reference ID is the conversation ID) |
 
-Notifications are saved in `tbl_notification`, so the client can also fetch them later with the REST endpoints above.
+Chat messages are sent with the REST endpoint above. After a message is saved, the server pushes the `ChatMessageResponse` payload to `/user/queue/messages` for both participants in real time. A `CHAT_MESSAGE` notification is also created for the recipient.
+
+Notifications are saved in `tbl_notification`, so the client can also fetch them later with the REST endpoints above. Chat messages are persisted in `tbl_chat_message`.
 
 > Push subscriptions (`tbl_push_subscription`) are stored for later use. This backend does not send Web Push messages to browser push services yet; real-time delivery currently uses WebSocket.
 
@@ -423,6 +479,7 @@ All files are uploaded to Cloudinary. The database stores the returned secure UR
 | Story audio | MP3, WAV, OGG, M4A, AAC, FLAC, WebM | 10 MB |
 | Company logo | JPEG, PNG, WebP, GIF, AVIF | 5 MB |
 | Marketplace photo | JPEG, PNG, WebP, GIF, AVIF | 10 MB |
+| Chat attachment | JPEG, PNG, WebP, GIF, AVIF, MP4, WebM, OGG, MP3, WAV, FLAC, M4A, AAC | 25 MB |
 
 Request limits are set in `application.properties`:
 
