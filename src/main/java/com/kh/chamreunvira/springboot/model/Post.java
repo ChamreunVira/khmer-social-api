@@ -2,6 +2,7 @@ package com.kh.chamreunvira.springboot.model;
 
 import com.fasterxml.jackson.annotation.JsonBackReference;
 import com.fasterxml.jackson.annotation.JsonManagedReference;
+import com.kh.chamreunvira.springboot.enumz.PostVisibility;
 import jakarta.persistence.*;
 import lombok.*;
 
@@ -25,6 +26,11 @@ public class Post extends BaseEntity<Long , LocalDate> {
 
     @Column(name = "image")
     private String image;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "visibility", length = 16)
+    @Builder.Default
+    private PostVisibility visibility = PostVisibility.PUBLIC;
 
     @ElementCollection(fetch = FetchType.LAZY)
     @CollectionTable(name = "tbl_post_images", joinColumns = @JoinColumn(name = "post_id"))

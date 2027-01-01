@@ -3,6 +3,7 @@ package com.kh.chamreunvira.springboot.controller;
 import com.kh.chamreunvira.springboot.data.ApiResponse;
 import com.kh.chamreunvira.springboot.dto.NotificationResponse;
 import com.kh.chamreunvira.springboot.dto.PageResponse;
+import com.kh.chamreunvira.springboot.dto.PushPublicKeyResponse;
 import com.kh.chamreunvira.springboot.dto.PushSubscriptionRequest;
 import com.kh.chamreunvira.springboot.dto.UnreadCountResponse;
 import com.kh.chamreunvira.springboot.dto.UnsubscribePushRequest;
@@ -53,6 +54,14 @@ public class NotificationController {
         return ResponseEntity.ok(ApiResponse.success(
                 "All notifications marked as read.",
                 updated
+        ));
+    }
+
+    @GetMapping("/push/public-key")
+    public ResponseEntity<ApiResponse<PushPublicKeyResponse>> getPushPublicKey() {
+        return ResponseEntity.ok(ApiResponse.success(
+                "Push configuration retrieved successfully.",
+                notificationService.getPushPublicKey()
         ));
     }
 

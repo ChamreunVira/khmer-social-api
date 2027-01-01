@@ -13,4 +13,7 @@ public class CommentRequest {
 
     private String content;
 
+    /** Optional parent comment id when this comment is a reply. */
+    private Long parentCommentId;
+
 }

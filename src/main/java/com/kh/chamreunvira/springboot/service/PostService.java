@@ -30,4 +30,6 @@ public interface PostService {
 
     void delete(Long id);
 
+    void share(Long id);
+
 }

@@ -1,10 +1,13 @@
 package com.kh.chamreunvira.springboot.dto;
 
 import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+
+import java.util.List;
 
 @Data
 @NoArgsConstructor
@@ -25,4 +28,13 @@ public class ChatConversationRequest {
      */
     @Positive(message = "Listing ID must be positive")
     private Long listingId;
+
+    /**
+     * Other participants for a group conversation. When present the
+     * conversation is created/treated as a GROUP conversation.
+     */
+    private List<Long> participantIds;
+
+    @Size(max = 120, message = "Group name is too long")
+    private String name;
 }

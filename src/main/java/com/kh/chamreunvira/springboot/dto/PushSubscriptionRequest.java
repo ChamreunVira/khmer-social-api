@@ -2,6 +2,7 @@ package com.kh.chamreunvira.springboot.dto;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -22,4 +23,11 @@ public class PushSubscriptionRequest {
     @NotBlank(message = "auth key is required")
     @Size(max = 256, message = "auth key is too long")
     private String auth;
+
+    @Size(max = 255, message = "Device name is too long")
+    private String deviceName;
+
+    public PushSubscriptionRequest(String endpoint, String p256dh, String auth) {
+        this(endpoint, p256dh, auth, null);
+    }
 }

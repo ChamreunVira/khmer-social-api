@@ -8,6 +8,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.time.Instant;
+import java.util.Map;
 
 @Data
 @NoArgsConstructor
@@ -19,6 +20,9 @@ public class NotificationResponse {
     private AuthorResponse actor;
     private NotificationType type;
     private Long referenceId;
+    private String title;
+    private String body;
+    private Map<String, Object> data;
     @JsonProperty("isRead")
     private boolean read;
     private Instant createdAt;

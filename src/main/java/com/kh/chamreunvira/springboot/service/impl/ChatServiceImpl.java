@@ -12,11 +12,14 @@ import com.kh.chamreunvira.springboot.enumz.ChatMessageType;
 import com.kh.chamreunvira.springboot.enumz.UploadCategory;
 import com.kh.chamreunvira.springboot.enumz.UploadFileType;
 import com.kh.chamreunvira.springboot.event.ChatMessageSentEvent;
+import com.kh.chamreunvira.springboot.event.GroupChatMessageSentEvent;
 import com.kh.chamreunvira.springboot.mapper.exception.CustomMessageException;
 import com.kh.chamreunvira.springboot.model.ChatConversation;
+import com.kh.chamreunvira.springboot.model.ChatConversationParticipant;
 import com.kh.chamreunvira.springboot.model.ChatMessage;
 import com.kh.chamreunvira.springboot.model.MarketplaceListing;
 import com.kh.chamreunvira.springboot.model.User;
+import com.kh.chamreunvira.springboot.repository.ChatConversationParticipantRepository;
 import com.kh.chamreunvira.springboot.repository.ChatConversationRepository;
 import com.kh.chamreunvira.springboot.repository.ChatMessageRepository;
 import com.kh.chamreunvira.springboot.repository.MarketplaceListingRepository;
@@ -38,7 +41,11 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
@@ -48,6 +55,7 @@ public class ChatServiceImpl implements ChatService {
     private static final int MAX_PREVIEW_LENGTH = 255;
 
     private final ChatConversationRepository chatConversationRepository;
+    private final ChatConversationParticipantRepository chatConversationParticipantRepository;
     private final ChatMessageRepository chatMessageRepository;
     private final MarketplaceListingRepository marketplaceListingRepository;
     private final UserRepository userRepository;
@@ -62,6 +70,10 @@ public class ChatServiceImpl implements ChatService {
     @Transactional
     public ChatConversationResponse openConversation(ChatConversationRequest request) {
         User currentUser = authService.getCurrentUser();
+
+        if (request.getParticipantIds() != null && !request.getParticipantIds().isEmpty()) {
+            return openGroupConversation(currentUser, request);
+        }
 
         MarketplaceListing listing = null;
         if (request.getListingId() != null) {
@@ -130,6 +142,7 @@ public class ChatServiceImpl implements ChatService {
         User currentUser = authService.getCurrentUser();
         ChatConversation conversation = getConversationForUser(conversationId, currentUser.getId());
         chatMessageRepository.deleteByConversationId(conversation.getId());
+        chatConversationParticipantRepository.deleteByConversationId(conversation.getId());
         chatConversationRepository.deleteById(conversation.getId());
     }
 
@@ -214,16 +227,41 @@ public class ChatServiceImpl implements ChatService {
         chatConversationRepository.save(conversation);
 
         ChatMessageResponse response = toMessageResponse(saved);
-        User otherParticipant = conversation.getOtherParticipant(currentUser.getId());
-        if (otherParticipant != null) {
+        if (conversation.getType() == ChatConversationType.GROUP) {
             chatRealtimeService.sendToUser(currentUser.getEmail(), response);
-            chatRealtimeService.sendToUser(otherParticipant.getEmail(), response);
-            eventPublisher.publishEvent(new ChatMessageSentEvent(
-                    conversation.getId(),
-                    saved.getId(),
-                    currentUser.getId(),
-                    otherParticipant.getId()
-            ));
+            List<Long> recipientIds = new ArrayList<>();
+            List<ChatConversationParticipant> others = chatConversationParticipantRepository
+                    .findByConversationIdAndUserIdNot(conversation.getId(), currentUser.getId());
+            if (others != null) {
+                for (ChatConversationParticipant participant : others) {
+                    User participantUser = participant.getUser();
+                    if (participantUser == null || participantUser.getId().equals(currentUser.getId())) {
+                        continue;
+                    }
+                    recipientIds.add(participantUser.getId());
+                    chatRealtimeService.sendToUser(participantUser.getEmail(), response);
+                }
+            }
+            if (!recipientIds.isEmpty()) {
+                eventPublisher.publishEvent(new GroupChatMessageSentEvent(
+                        conversation.getId(),
+                        saved.getId(),
+                        currentUser.getId(),
+                        recipientIds
+                ));
+            }
+        } else {
+            User otherParticipant = conversation.getOtherParticipant(currentUser.getId());
+            if (otherParticipant != null) {
+                chatRealtimeService.sendToUser(currentUser.getEmail(), response);
+                chatRealtimeService.sendToUser(otherParticipant.getEmail(), response);
+                eventPublisher.publishEvent(new ChatMessageSentEvent(
+                        conversation.getId(),
+                        saved.getId(),
+                        currentUser.getId(),
+                        otherParticipant.getId()
+                ));
+            }
         }
 
         return response;
@@ -245,18 +283,29 @@ public class ChatServiceImpl implements ChatService {
                 readAt
         );
         if (updated > 0) {
-            User otherParticipant = conversation.getOtherParticipant(currentUser.getId());
-            if (otherParticipant != null) {
-                chatRealtimeService.sendReadReceipt(
-                        otherParticipant.getEmail(),
-                        ChatReadReceiptEvent.builder()
-                                .eventType("READ_RECEIPT")
-                                .conversationId(conversation.getId())
-                                .readerId(currentUser.getId())
-                                .readAt(readAt)
-                                .messageIds(unreadMessageIds)
-                                .build()
-                );
+            ChatReadReceiptEvent receipt = ChatReadReceiptEvent.builder()
+                    .eventType("READ_RECEIPT")
+                    .conversationId(conversation.getId())
+                    .readerId(currentUser.getId())
+                    .readAt(readAt)
+                    .messageIds(unreadMessageIds)
+                    .build();
+            if (conversation.getType() == ChatConversationType.GROUP) {
+                List<ChatConversationParticipant> others = chatConversationParticipantRepository
+                        .findByConversationIdAndUserIdNot(conversation.getId(), currentUser.getId());
+                if (others != null) {
+                    for (ChatConversationParticipant participant : others) {
+                        User participantUser = participant.getUser();
+                        if (participantUser != null && !participantUser.getId().equals(currentUser.getId())) {
+                            chatRealtimeService.sendReadReceipt(participantUser.getEmail(), receipt);
+                        }
+                    }
+                }
+            } else {
+                User otherParticipant = conversation.getOtherParticipant(currentUser.getId());
+                if (otherParticipant != null) {
+                    chatRealtimeService.sendReadReceipt(otherParticipant.getEmail(), receipt);
+                }
             }
         }
         return updated;
@@ -267,6 +316,84 @@ public class ChatServiceImpl implements ChatService {
     public long getMyUnreadCount() {
         User currentUser = authService.getCurrentUser();
         return chatMessageRepository.countUnreadByUserId(currentUser.getId());
+    }
+
+    private ChatConversationResponse openGroupConversation(User currentUser, ChatConversationRequest request) {
+        if (request.getListingId() != null) {
+            throw new CustomMessageException(
+                    "Group conversations cannot be linked to a marketplace listing.",
+                    HttpStatus.BAD_REQUEST.value()
+            );
+        }
+        Set<Long> requestedIds = new LinkedHashSet<>(request.getParticipantIds());
+        requestedIds.remove(currentUser.getId());
+        requestedIds.remove(null);
+        if (requestedIds.isEmpty()) {
+            throw new CustomMessageException(
+                    "A group conversation needs at least one other participant.",
+                    HttpStatus.BAD_REQUEST.value()
+            );
+        }
+
+        List<User> others = new ArrayList<>();
+        for (Long participantId : requestedIds) {
+            User participant = userRepository.findById(participantId)
+                    .orElseThrow(() -> new CustomMessageException("User not found.", HttpStatus.NOT_FOUND.value()));
+            if (!participant.getId().equals(currentUser.getId())) {
+                others.add(participant);
+            }
+        }
+        if (others.isEmpty()) {
+            throw new CustomMessageException(
+                    "A group conversation needs at least one other participant.",
+                    HttpStatus.BAD_REQUEST.value()
+            );
+        }
+
+        ChatConversation conversation = ChatConversation.builder()
+                .conversationKey("group-" + UUID.randomUUID())
+                .type(ChatConversationType.GROUP)
+                .participantOne(currentUser)
+                .participantTwo(others.getFirst())
+                .name(resolveGroupName(request.getName(), currentUser, others))
+                .build();
+
+        ChatConversation saved = chatConversationRepository.save(conversation);
+        List<ChatConversationParticipant> participants = new ArrayList<>();
+        participants.add(ChatConversationParticipant.builder()
+                .conversation(saved)
+                .user(currentUser)
+                .build());
+        for (User other : others) {
+            participants.add(ChatConversationParticipant.builder()
+                    .conversation(saved)
+                    .user(other)
+                    .build());
+        }
+        chatConversationParticipantRepository.saveAll(participants);
+        saved.setParticipants(participants);
+        return toConversationResponse(saved, currentUser);
+    }
+
+    private String resolveGroupName(String requestedName, User currentUser, List<User> others) {
+        if (requestedName != null && !requestedName.trim().isEmpty()) {
+            return truncate(requestedName.trim(), 120);
+        }
+        StringBuilder builder = new StringBuilder(displayName(currentUser));
+        for (User other : others) {
+            builder.append(", ").append(displayName(other));
+        }
+        return truncate(builder.toString(), 120);
+    }
+
+    private String displayName(User user) {
+        if (user == null) {
+            return "User";
+        }
+        if (user.getNickname() != null && !user.getNickname().isBlank()) {
+            return user.getNickname().trim();
+        }
+        return user.getFullName() == null ? "User" : user.getFullName();
     }
 
     private User resolveRecipient(User currentUser, MarketplaceListing listing, Long recipientId) {
@@ -389,10 +516,28 @@ public class ChatServiceImpl implements ChatService {
                 currentUser.getId()
         );
 
+        List<AuthorResponse> participantResponses = null;
+        if (conversation.getType() == ChatConversationType.GROUP) {
+            participantResponses = new ArrayList<>();
+            List<ChatConversationParticipant> stored = conversation.getParticipants();
+            if (stored == null || stored.isEmpty()) {
+                stored = chatConversationParticipantRepository.findByConversationId(conversation.getId());
+            }
+            if (stored != null) {
+                for (ChatConversationParticipant participant : stored) {
+                    if (participant.getUser() != null) {
+                        participantResponses.add(toAuthorResponse(participant.getUser()));
+                    }
+                }
+            }
+        }
+
         Long otherParticipantId = otherParticipant != null ? otherParticipant.getId() : null;
         return ChatConversationResponse.builder()
                 .id(conversation.getId())
                 .type(conversation.getType())
+                .name(conversation.getName())
+                .participants(participantResponses)
                 .otherParticipant(otherParticipant != null ? toAuthorResponse(otherParticipant) : null)
                 .otherParticipantOnline(userPresenceService.isOnline(otherParticipantId))
                 .otherParticipantLastSeenAt(userPresenceService.getLastSeenAt(otherParticipantId))

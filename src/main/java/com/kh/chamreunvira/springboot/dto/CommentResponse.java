@@ -21,5 +21,6 @@ public class CommentResponse {
     private String nickname;
     private String profile;
     private boolean verified;
+    private Long parentCommentId;
 
 }

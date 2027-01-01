@@ -7,6 +7,8 @@ import org.hibernate.annotations.OnDelete;
 import org.hibernate.annotations.OnDeleteAction;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 
 @Entity
 @Table(
@@ -49,6 +51,13 @@ public class ChatConversation {
     @JoinColumn(name = "participant_two_id", nullable = false, referencedColumnName = "id")
     private User participantTwo;
 
+    @Column(name = "name", length = 120)
+    private String name;
+
+    @OneToMany(mappedBy = "conversation", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
+    @Builder.Default
+    private List<ChatConversationParticipant> participants = new ArrayList<>();
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "listing_id", referencedColumnName = "id")
     @OnDelete(action = OnDeleteAction.SET_NULL)
@@ -84,12 +93,22 @@ public class ChatConversation {
     }
 
     public boolean hasParticipant(Long userId) {
-        return userId != null
-                && ((participantOne != null && participantOne.getId().equals(userId))
-                || (participantTwo != null && participantTwo.getId().equals(userId)));
+        if (userId == null) {
+            return false;
+        }
+        if (type == ChatConversationType.GROUP && participants != null) {
+            return participants.stream()
+                    .anyMatch(participant -> participant.getUser() != null
+                            && userId.equals(participant.getUser().getId()));
+        }
+        return (participantOne != null && participantOne.getId().equals(userId))
+                || (participantTwo != null && participantTwo.getId().equals(userId));
     }
 
     public User getOtherParticipant(Long userId) {
+        if (type == ChatConversationType.GROUP) {
+            return null;
+        }
         if (participantOne != null && participantOne.getId().equals(userId)) {
             return participantTwo;
         }

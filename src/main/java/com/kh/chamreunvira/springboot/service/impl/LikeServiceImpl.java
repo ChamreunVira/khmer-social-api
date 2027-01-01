@@ -1,5 +1,6 @@
 package com.kh.chamreunvira.springboot.service.impl;
 
+import com.kh.chamreunvira.springboot.event.PostLikedEvent;
 import com.kh.chamreunvira.springboot.model.Like;
 import com.kh.chamreunvira.springboot.model.Post;
 import com.kh.chamreunvira.springboot.model.User;
@@ -8,7 +9,9 @@ import com.kh.chamreunvira.springboot.security.AuthService;
 import com.kh.chamreunvira.springboot.service.LikeService;
 import com.kh.chamreunvira.springboot.service.PostService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Optional;
 
@@ -19,8 +22,10 @@ public class LikeServiceImpl implements LikeService {
     private final AuthService authService;
     private final PostService postService;
     private final LikeRepository likeRepository;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Override
+    @Transactional
     public void toggleLike(Long postId) {
         Like like = new Like();
         User existsUser = authService.getCurrentUser();
@@ -37,6 +42,8 @@ public class LikeServiceImpl implements LikeService {
         like.setUser(existsUser);
 
         likeRepository.save(like);
-
+        if (post.getUser() != null) {
+            eventPublisher.publishEvent(new PostLikedEvent(postId, userId, post.getUser().getId()));
+        }
     }
 }

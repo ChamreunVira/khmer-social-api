@@ -34,6 +34,9 @@ public class PostMapper {
         Post post = new Post();
         post.setTitle(req.getTitle());
         post.setContent(req.getContent());
+        post.setVisibility(req.getVisibility() == null
+                ? com.kh.chamreunvira.springboot.enumz.PostVisibility.PUBLIC
+                : req.getVisibility());
         List<MultipartFile> files = new ArrayList<>();
         if (req.getFiles() != null) {
             files.addAll(req.getFiles().stream().filter(file -> file != null && !file.isEmpty()).toList());
@@ -96,6 +99,7 @@ public class PostMapper {
                         .profile(comment.getUser().getProfile())
                         .verified(comment.getUser().isVerified())
                         .createAt(comment.getCreateAt())
+                        .parentCommentId(comment.getParentCommentId())
                         .build())
                 .toList();
     }
@@ -123,6 +127,9 @@ public class PostMapper {
                 .likeByMe(likeRepository.existsByPostIdAndUserId(post.getId(), userId))
                 .createdAt(post.getCreatedAt())
                 .updatedAt(post.getUpdatedAt())
+                .visibility(post.getVisibility() == null
+                        ? com.kh.chamreunvira.springboot.enumz.PostVisibility.PUBLIC
+                        : post.getVisibility())
                 .build();
     }
 

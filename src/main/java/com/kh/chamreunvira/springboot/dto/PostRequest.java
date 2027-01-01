@@ -1,6 +1,7 @@
 package com.kh.chamreunvira.springboot.dto;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.kh.chamreunvira.springboot.enumz.PostVisibility;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -17,6 +18,7 @@ public class PostRequest {
 
     private String title;
     private String content;
+    private PostVisibility visibility;
     private List<MultipartFile> files;
     private MultipartFile file;
     @JsonProperty("comments")

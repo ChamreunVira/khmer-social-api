@@ -27,7 +27,12 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessage, Long> 
             SELECT COUNT(m) FROM ChatMessage m
             WHERE m.conversation.id IN (
                 SELECT c.id FROM ChatConversation c
-                WHERE c.participantOne.id = :userId OR c.participantTwo.id = :userId
+                WHERE c.participantOne.id = :userId
+                   OR c.participantTwo.id = :userId
+                   OR EXISTS (
+                       SELECT 1 FROM ChatConversationParticipant p
+                       WHERE p.conversation = c AND p.user.id = :userId
+                   )
             )
               AND m.sender.id <> :userId
               AND m.readAt IS NULL

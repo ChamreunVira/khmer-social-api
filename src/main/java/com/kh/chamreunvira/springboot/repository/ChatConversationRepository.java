@@ -20,7 +20,14 @@ public interface ChatConversationRepository extends JpaRepository<ChatConversati
     @Query("""
             SELECT c FROM ChatConversation c
             WHERE c.id = :conversationId
-              AND (c.participantOne.id = :userId OR c.participantTwo.id = :userId)
+              AND (
+                c.participantOne.id = :userId
+                OR c.participantTwo.id = :userId
+                OR EXISTS (
+                    SELECT 1 FROM ChatConversationParticipant p
+                    WHERE p.conversation = c AND p.user.id = :userId
+                )
+              )
             """)
     Optional<ChatConversation> findByIdForUser(
             @Param("conversationId") Long conversationId,
@@ -31,11 +38,21 @@ public interface ChatConversationRepository extends JpaRepository<ChatConversati
     @Query(
             value = """
                     SELECT c FROM ChatConversation c
-                    WHERE c.participantOne.id = :userId OR c.participantTwo.id = :userId
+                    WHERE c.participantOne.id = :userId
+                       OR c.participantTwo.id = :userId
+                       OR EXISTS (
+                           SELECT 1 FROM ChatConversationParticipant p
+                           WHERE p.conversation = c AND p.user.id = :userId
+                       )
                     """,
             countQuery = """
                     SELECT COUNT(c) FROM ChatConversation c
-                    WHERE c.participantOne.id = :userId OR c.participantTwo.id = :userId
+                    WHERE c.participantOne.id = :userId
+                       OR c.participantTwo.id = :userId
+                       OR EXISTS (
+                           SELECT 1 FROM ChatConversationParticipant p
+                           WHERE p.conversation = c AND p.user.id = :userId
+                       )
                     """
     )
     Page<ChatConversation> findByUserId(@Param("userId") Long userId, Pageable pageable);
@@ -43,7 +60,12 @@ public interface ChatConversationRepository extends JpaRepository<ChatConversati
     @EntityGraph(attributePaths = {"participantOne", "participantTwo"})
     @Query("""
             SELECT c FROM ChatConversation c
-            WHERE c.participantOne.id = :userId OR c.participantTwo.id = :userId
+            WHERE c.participantOne.id = :userId
+               OR c.participantTwo.id = :userId
+               OR EXISTS (
+                   SELECT 1 FROM ChatConversationParticipant p
+                   WHERE p.conversation = c AND p.user.id = :userId
+               )
             """)
     List<ChatConversation> findAllByUserId(@Param("userId") Long userId);
 }

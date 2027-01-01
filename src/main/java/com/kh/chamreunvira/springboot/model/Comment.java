@@ -30,6 +30,9 @@ public class Comment {
     @Temporal(TemporalType.DATE)
     private LocalDate createAt;
 
+    @Column(name = "parent_comment_id")
+    private Long parentCommentId;
+
     @ManyToOne
     @JoinColumn(name = "post_id" , nullable = false , referencedColumnName = "id")
     @JsonBackReference

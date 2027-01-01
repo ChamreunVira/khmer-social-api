@@ -7,6 +7,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.time.Instant;
+import java.util.List;
 
 @Data
 @NoArgsConstructor
@@ -16,6 +17,8 @@ public class ChatConversationResponse {
 
     private Long id;
     private ChatConversationType type;
+    private String name;
+    private List<AuthorResponse> participants;
     private AuthorResponse otherParticipant;
     private boolean otherParticipantOnline;
     private Instant otherParticipantLastSeenAt;

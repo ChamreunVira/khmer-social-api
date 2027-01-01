@@ -9,7 +9,8 @@ import java.time.Instant;
 @Table(
         name = "tbl_push_subscription",
         indexes = {
-                @Index(name = "idx_push_subscription_user", columnList = "user_id")
+                @Index(name = "idx_push_subscription_user", columnList = "user_id"),
+                @Index(name = "idx_push_subscription_updated", columnList = "updated_at")
         }
 )
 @Getter
@@ -36,13 +37,28 @@ public class PushSubscription {
     @Column(name = "auth", nullable = false, length = 256)
     private String auth;
 
+    @Column(name = "device_name", length = 255)
+    private String deviceName;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
+    @Column(name = "updated_at")
+    private Instant updatedAt;
+
     @PrePersist
     void onCreate() {
+        Instant now = Instant.now();
         if (createdAt == null) {
-            createdAt = Instant.now();
+            createdAt = now;
         }
+        if (updatedAt == null) {
+            updatedAt = now;
+        }
+    }
+
+    @PreUpdate
+    void onUpdate() {
+        updatedAt = Instant.now();
     }
 }

@@ -84,4 +84,10 @@ public class PostController {
         return ResponseEntity.ok().build();
     }
 
+    @PostMapping("/{id}/share")
+    public ResponseEntity<ApiResponse<Void>> sharePost(@PathVariable Long id) {
+        postService.share(id);
+        return ResponseEntity.ok().body(ApiResponse.success("Post shared successfully."));
+    }
+
 }

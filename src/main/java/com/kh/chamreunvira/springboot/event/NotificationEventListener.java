@@ -9,6 +9,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
+import java.util.List;
+
 @Slf4j
 @Component
 @RequiredArgsConstructor
@@ -23,6 +25,44 @@ public class NotificationEventListener {
             notificationService.notifyFriendsOfNewPost(event.postId(), event.authorId());
         } catch (Exception ex) {
             log.error("Failed to create FRIEND_POST notifications for postId={}", event.postId(), ex);
+        }
+    }
+
+    @Async("notificationExecutor")
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void onPostLiked(PostLikedEvent event) {
+        try {
+            notificationService.notifyPostLiked(event.postId(), event.actorId(), event.postAuthorId());
+        } catch (Exception ex) {
+            log.error("Failed to create POST_LIKE notification for postId={}", event.postId(), ex);
+        }
+    }
+
+    @Async("notificationExecutor")
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void onCommentCreated(CommentCreatedEvent event) {
+        try {
+            notificationService.notifyCommentCreated(
+                    event.commentId(),
+                    event.postId(),
+                    event.actorId(),
+                    event.postAuthorId(),
+                    event.parentCommentId(),
+                    event.parentCommentAuthorId(),
+                    event.content()
+            );
+        } catch (Exception ex) {
+            log.error("Failed to create comment notifications for commentId={}", event.commentId(), ex);
+        }
+    }
+
+    @Async("notificationExecutor")
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void onPostShared(PostSharedEvent event) {
+        try {
+            notificationService.notifyPostShared(event.postId(), event.actorId(), event.postAuthorId());
+        } catch (Exception ex) {
+            log.error("Failed to create POST_SHARE notification for postId={}", event.postId(), ex);
         }
     }
 
@@ -60,14 +100,30 @@ public class NotificationEventListener {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void onChatMessageSent(ChatMessageSentEvent event) {
         try {
-            notificationService.createNotification(
-                    event.recipientId(),
+            notificationService.notifyChatMessage(
+                    event.conversationId(),
+                    event.messageId(),
                     event.senderId(),
-                    NotificationType.CHAT_MESSAGE,
-                    event.conversationId()
+                    List.of(event.recipientId())
             );
         } catch (Exception ex) {
             log.error("Failed to create CHAT_MESSAGE notification for conversationId={}", event.conversationId(), ex);
+        }
+    }
+
+    @Async("notificationExecutor")
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void onGroupChatMessageSent(GroupChatMessageSentEvent event) {
+        try {
+            notificationService.notifyChatMessage(
+                    event.conversationId(),
+                    event.messageId(),
+                    event.senderId(),
+                    event.recipientIds()
+            );
+        } catch (Exception ex) {
+            log.error("Failed to create group CHAT_MESSAGE notifications for conversationId={}",
+                    event.conversationId(), ex);
         }
     }
 }
