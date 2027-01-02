@@ -4,10 +4,13 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.kh.chamreunvira.springboot.config.PushProperties;
 import com.kh.chamreunvira.springboot.enumz.NotificationType;
+import com.kh.chamreunvira.springboot.model.DeviceToken;
 import com.kh.chamreunvira.springboot.model.NotificationPreference;
 import com.kh.chamreunvira.springboot.model.PushSubscription;
 import com.kh.chamreunvira.springboot.repository.NotificationPreferenceRepository;
 import com.kh.chamreunvira.springboot.repository.PushSubscriptionRepository;
+import com.kh.chamreunvira.springboot.service.DeviceTokenService;
+import com.kh.chamreunvira.springboot.service.FcmPushService;
 import com.kh.chamreunvira.springboot.service.PushNotificationService;
 import com.kh.chamreunvira.springboot.service.push.PushMessage;
 import com.kh.chamreunvira.springboot.service.push.WebPushClient;
@@ -34,6 +37,8 @@ public class PushNotificationServiceImpl implements PushNotificationService {
 
     private final PushSubscriptionRepository pushSubscriptionRepository;
     private final NotificationPreferenceRepository notificationPreferenceRepository;
+    private final DeviceTokenService deviceTokenService;
+    private final FcmPushService fcmPushService;
     private final WebPushClient webPushClient;
     private final PushProperties pushProperties;
     private final ObjectMapper objectMapper;
@@ -48,6 +53,15 @@ public class PushNotificationServiceImpl implements PushNotificationService {
         if (!isPushEnabled(recipientId, type)) {
             return;
         }
+        if (fcmPushService != null && fcmPushService.isConfigured()) {
+            List<String> tokens = deviceTokenService.getActiveTokensForUser(recipientId).stream()
+                    .map(DeviceToken::getToken)
+                    .toList();
+            if (!tokens.isEmpty()) {
+                fcmPushService.sendToTokens(tokens, message);
+            }
+            return;
+        }
         List<PushSubscription> subscriptions = pushSubscriptionRepository.findByUserId(recipientId);
         deliver(subscriptions, message);
     }
@@ -60,6 +74,24 @@ public class PushNotificationServiceImpl implements PushNotificationService {
         }
         Set<Long> eligibleUserIds = filterPushEnabledUsers(messagesByRecipient.keySet(), type);
         if (eligibleUserIds.isEmpty()) {
+            return;
+        }
+        if (fcmPushService != null && fcmPushService.isConfigured()) {
+            List<DeviceToken> activeTokens = deviceTokenService.getActiveTokensForUsers(eligibleUserIds);
+            Map<Long, List<String>> tokensByUser = new HashMap<>();
+            for (DeviceToken deviceToken : activeTokens) {
+                Long userId = deviceToken.getUser() != null ? deviceToken.getUser().getId() : null;
+                if (userId == null || !eligibleUserIds.contains(userId)) {
+                    continue;
+                }
+                tokensByUser.computeIfAbsent(userId, key -> new ArrayList<>()).add(deviceToken.getToken());
+            }
+            for (Map.Entry<Long, List<String>> entry : tokensByUser.entrySet()) {
+                PushMessage message = messagesByRecipient.get(entry.getKey());
+                if (message != null) {
+                    fcmPushService.sendToTokens(entry.getValue(), message);
+                }
+            }
             return;
         }
         List<PushSubscription> subscriptions = pushSubscriptionRepository.findByUserIdIn(eligibleUserIds);

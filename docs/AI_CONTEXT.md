@@ -120,3 +120,62 @@ and API host (`https://`) separately. If LiveKit is not configured, call endpoin
 - `SpringbootApplicationTests.contextLoads` requires all existing app env vars
   (e.g. `CLOUD_NAME`); it fails locally if those are not exported. Run the call tests with:
   `./gradlew test --tests 'com.kh.chamreunvira.springboot.service.Call*' --tests '*LiveKitServiceTest'`.
+
+
+## Notification & Push Architecture (STOMP + FCM + VAPID Fallback)
+
+### Unified pipeline
+
+`User Action -> Service (@Transactional) -> ApplicationEvent -> NotificationEventListener (@Async AFTER_COMMIT) -> NotificationService`
+- Persists `Notification` (`tbl_notification`) with unique `dedupe_key` for idempotency.
+- Checks per-type `NotificationPreference` (`inAppEnabled` / `pushEnabled`).
+- Delivers real-time updates to online tabs via `NotificationRealtimeService` (`/user/queue/notifications` and `/user/queue/notification-events`).
+- Delivers background browser push via `PushNotificationService`:
+  - Uses **`FcmPushService`** (Firebase Admin SDK, `DeviceToken` / `tbl_device_token`) when Firebase Admin credentials are configured.
+  - Falls back to standard Web Push (`WebPushClient`, RFC 8291/8292 VAPID, `tbl_push_subscription`) when Firebase Admin is **not** configured.
+  - Never sends both FCM and VAPID for the same notification.
+- Never blocks or rolls back the main social action when push delivery fails.
+
+### Supported notification types
+
+`FRIEND_POST`, `FRIEND_SHARE`, `POST_LIKE`, `POST_COMMENT`, `COMMENT_REPLY`, `MENTION`, `POST_SHARE`, `FRIEND_REQUEST`, `FRIEND_ACCEPTED`, `CHAT_MESSAGE`.
+
+### Firebase Admin environment variables (server-only)
+
+| Variable | Description | Default |
+|---|---|---|
+| `FIREBASE_ENABLED` | Enable/disable Firebase Admin SDK | `true` |
+| `FIREBASE_PROJECT_ID` | Firebase project ID (e.g. `khmer-socail`) | empty |
+| `FIREBASE_CREDENTIALS_PATH` | Path to service account JSON (never commit) | empty |
+| `FIREBASE_CREDENTIALS_JSON` | Inline service account JSON string (convenient for Render) | empty |
+
+`FirebaseConfig` initializes `FirebaseApp` at most once and degrades gracefully to a no-op if credentials are absent.
+
+### Database tables
+
+- `tbl_notification` — `id`, `recipient_id`, `actor_id`, `type`, `reference_id`, `title`, `body`, `data` (JSON text), `dedupe_key` (unique), `is_read`, `created_at`, `updated_at`.
+- `tbl_device_token` — `id`, `user_id`, `token` (unique), `device_name`, `browser`, `is_active`, `last_used_at`, `created_at`, `updated_at`.
+- `tbl_push_subscription` — legacy/fallback VAPID subscriptions (`endpoint` unique, `p256dh`, `auth`, `device_name`).
+- `tbl_notification_preference` — per-user, per-type `in_app_enabled` and `push_enabled`.
+
+### REST endpoints (`/api/v1/notifications`)
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `?page=0&size=20` | Current user's paginated notifications. |
+| `GET` | `/unread-count` | Unread badge count. |
+| `PATCH` | `/{id}/read` | Mark one notification read (owner-only, `403`/`404`). |
+| `PATCH` | `/read-all` | Mark all current user's notifications read. |
+| `POST` | `/device-tokens` | Register/reassign current device's FCM token. |
+| `DELETE` | `/device-tokens` | Unregister current user's FCM token (called on logout). |
+| `GET` | `/push/public-key` | VAPID public key (fallback mode). |
+| `POST` | `/push/subscribe` | Save VAPID subscription (fallback mode). |
+| `DELETE` | `/push/unsubscribe` | Remove VAPID subscription (fallback mode). |
+
+Preferences: `GET/PUT /api/v1/notification-preferences`.
+
+### Notification tests
+
+```bash
+./gradlew test --tests '*Notification*' --tests '*DeviceToken*' --tests '*FcmPush*' --tests '*WebPush*' --tests '*WebSocketAuth*'
+```

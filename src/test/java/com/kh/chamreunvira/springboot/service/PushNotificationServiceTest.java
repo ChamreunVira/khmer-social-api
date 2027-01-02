@@ -3,6 +3,7 @@ package com.kh.chamreunvira.springboot.service;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.kh.chamreunvira.springboot.config.PushProperties;
 import com.kh.chamreunvira.springboot.enumz.NotificationType;
+import com.kh.chamreunvira.springboot.model.DeviceToken;
 import com.kh.chamreunvira.springboot.model.NotificationPreference;
 import com.kh.chamreunvira.springboot.model.PushSubscription;
 import com.kh.chamreunvira.springboot.model.User;
@@ -38,6 +39,10 @@ class PushNotificationServiceTest {
     @Mock
     private NotificationPreferenceRepository notificationPreferenceRepository;
     @Mock
+    private DeviceTokenService deviceTokenService;
+    @Mock
+    private FcmPushService fcmPushService;
+    @Mock
     private WebPushClient webPushClient;
     @Mock
     private TransactionTemplate transactionTemplate;
@@ -61,6 +66,8 @@ class PushNotificationServiceTest {
         pushService = new PushNotificationServiceImpl(
                 pushSubscriptionRepository,
                 notificationPreferenceRepository,
+                deviceTokenService,
+                fcmPushService,
                 webPushClient,
                 pushProperties,
                 objectMapper,
@@ -196,6 +203,33 @@ class PushNotificationServiceTest {
         pushService.sendBulk(Map.of(1L, PushMessage.builder().title("New post").build()), NotificationType.FRIEND_POST);
 
         verify(webPushClient, never()).sendWithRetry(any(), anyString());
+    }
+
+    @Test
+    void send_usesFcmOnlyWhenFirebaseIsConfigured() {
+        User user = user(1L);
+        DeviceToken token = DeviceToken.builder()
+                .id(1L)
+                .user(user)
+                .token("fcm-device-token")
+                .active(true)
+                .build();
+        when(notificationPreferenceRepository.findByUserIdAndNotificationType(1L, NotificationType.FRIEND_REQUEST))
+                .thenReturn(Optional.empty());
+        when(fcmPushService.isConfigured()).thenReturn(true);
+        when(deviceTokenService.getActiveTokensForUser(1L)).thenReturn(List.of(token));
+
+        PushMessage message = PushMessage.builder()
+                .title("New friend request")
+                .body("Bob sent you a friend request.")
+                .url("/bob")
+                .type(NotificationType.FRIEND_REQUEST)
+                .build();
+
+        pushService.send(1L, NotificationType.FRIEND_REQUEST, message);
+
+        verify(fcmPushService).sendToTokens(List.of("fcm-device-token"), message);
+        verifyNoInteractions(webPushClient, pushSubscriptionRepository);
     }
 
     private User user(Long id) {
