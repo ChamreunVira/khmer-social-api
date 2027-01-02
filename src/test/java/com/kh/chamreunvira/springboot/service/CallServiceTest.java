@@ -146,22 +146,19 @@ class CallServiceTest {
     }
 
     @Test
-    void startDirectCall_rejectsNonFriend() {
+    void startDirectCall_allowsNonFriend() {
         when(authService.getCurrentUser()).thenReturn(alice);
         when(userRepository.findById(2L)).thenReturn(Optional.of(bob));
-        when(friendRequestRepository.existsAcceptedFriendship(
-                1L, 2L, FriendRequestStatus.ACCEPTED)).thenReturn(false);
 
-        CustomMessageException exception = assertThrows(
-                CustomMessageException.class,
-                () -> callService.startDirectCall(
-                        CallDirectRequest.builder().inviteeId(2L).build()
-                )
+        CallResponse response = callService.startDirectCall(
+                CallDirectRequest.builder().inviteeId(2L).build()
         );
 
-        assertEquals(403, exception.getStatus());
-        verify(callRoomRepository, never()).save(any(CallRoom.class));
-        verify(callRealtimeService, never()).sendToUser(anyString(), any(CallRealtimeEvent.class));
+        assertNotNull(response);
+        assertEquals(CallRoomType.DIRECT, response.getType());
+        verify(callRoomRepository).save(any(CallRoom.class));
+        verify(callInvitationRepository).save(any(CallInvitation.class));
+        verify(callRealtimeService).sendToUser(eq("bob@example.com"), any(CallRealtimeEvent.class));
     }
 
     @Test

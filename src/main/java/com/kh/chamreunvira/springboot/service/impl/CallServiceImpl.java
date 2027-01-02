@@ -93,7 +93,6 @@ public class CallServiceImpl implements CallService {
         }
         User invitee = userRepository.findById(request.getInviteeId())
                 .orElseThrow(() -> notFound("User not found."));
-        assertFriends(host, invitee, "You can only call friends.");
 
         CallMediaType callType = request.getCallType() == null ? CallMediaType.VIDEO : request.getCallType();
         Instant now = Instant.now();
@@ -351,7 +350,6 @@ public class CallServiceImpl implements CallService {
             }
             User invitee = userRepository.findById(inviteeId)
                     .orElseThrow(() -> notFound("User not found."));
-            assertFriends(current, invitee, "You can only invite friends.");
             newInvitees.add(invitee);
         }
         if (newInvitees.isEmpty()) {
@@ -984,18 +982,9 @@ public class CallServiceImpl implements CallService {
         for (Long inviteeId : inviteeIds) {
             User invitee = userRepository.findById(inviteeId)
                     .orElseThrow(() -> notFound("User not found."));
-            assertFriends(host, invitee, "You can only invite friends.");
             invitees.add(invitee);
         }
         return invitees;
-    }
-
-    private void assertFriends(User actor, User target, String message) {
-        if (!friendRequestRepository.existsAcceptedFriendship(
-                actor.getId(), target.getId(), FriendRequestStatus.ACCEPTED
-        )) {
-            throw forbidden(message);
-        }
     }
 
     private Set<Long> normalizeUserIds(List<Long> userIds, Long selfId) {
